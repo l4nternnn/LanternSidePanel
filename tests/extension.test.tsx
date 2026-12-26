@@ -5,13 +5,22 @@ import type { Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import background from '../entrypoints/background';
 import extract from '../entrypoints/extract';
-import Options from '../entrypoints/options/App';
-import Panel from '../entrypoints/sidepanel/App';
+import OptionsApp from '../entrypoints/options/App';
+import SidePanel from '../entrypoints/sidepanel/App';
+import { MotionRoot } from '../src/components/ui';
 import { downloadBlob } from '../src/shared/download';
 import { deleteRecord, findPage, importHistory, listHistory, listMessages, savePage, saveSelection } from '../src/shared/history';
 import type { ModelProfile, PromptTemplate } from '../src/shared/types';
 
 type Port = Browser.runtime.Port;
+function Panel() {
+  return <MotionRoot><SidePanel /></MotionRoot>;
+}
+
+function Options() {
+  return <MotionRoot><OptionsApp /></MotionRoot>;
+}
+
 const panelMessages: unknown[] = [];
 let senderPage = '/options.html';
 let sourceTitle = '';
@@ -266,6 +275,18 @@ function click(name: string) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+async function openSection(name: string) {
+  fireEvent.mouseDown(await screen.findByRole('tab', { name }), { button: 0 });
+  return within(screen.getByRole('tabpanel', { name }));
+}
+
+async function choose(label: string, name: string) {
+  const trigger = await screen.findByRole('combobox', { name: label });
+  fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+  fireEvent.keyDown(await screen.findByRole('option', { name }), { key: 'Enter' });
+  await waitFor(() => expect(trigger.textContent).toBe(name));
+}
+
 function answer(content: string) {
   return new Response(`data: ${JSON.stringify({
     choices: [{ delta: { reasoning_content: '推理依据', content } }], usage: { total_tokens: 42 },
@@ -276,6 +297,13 @@ async function ask(question: string) {
   await screen.findByLabelText('追问');
   change('追问', question);
   click('发送');
+}
+
+function expectExportFooter(copyLabel: string, usageLabel: string) {
+  const footer = screen.getByRole('button', { name: copyLabel }).closest('footer')!;
+  expect(within(footer).getByRole('group', { name: usageLabel })).toBeTruthy();
+  expect(screen.getAllByRole('article', { name: /网页摘要|Page summary/ })[0]!.compareDocumentPosition(footer)
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 }
 
 test('追问扣除历史与输出预留后原文放不下，改传分段要点与摘要，超长要点也不超限', async () => {
@@ -323,7 +351,7 @@ test('从新摘要开始跨模型追问，重开恢复 Markdown、思考和用�
   const first = JSON.parse(String(vi.mocked(fetch).mock.calls[1]![1]?.body));
   expect(first.messages.at(-1)).toEqual({ role: 'user', content: '措施？' });
   expect(JSON.stringify(first.messages)).toMatch(/城市用水规划正文.*供水摘要/);
-  change('当前模型', screen.getByRole<HTMLOptionElement>('option', { name: '精读' }).value);
+  await choose('当前模型', '精读');
   await ask('怎么做？');
   await waitFor(() => expect(screen.queryByRole('button', { name: '停止生成' })).toBeNull());
   const [url, init] = vi.mocked(fetch).mock.calls[2]!;
@@ -337,13 +365,96 @@ test('从新摘要开始跨模型追问，重开恢复 Markdown、思考和用�
   render(<Panel />);
   await screen.findByText('分区计量');
   expect(screen.getByText('节水').tagName).toBe('STRONG');
-  expect(screen.getAllByText('推理依据')[1]!.closest('details')!.open).toBe(false);
+  const traces = screen.getAllByRole('button', { name: '思考过程', expanded: false });
+  expect(traces).toHaveLength(2);
+  fireEvent.click(traces[1]!);
+  expect(screen.getByText('推理依据')).toBeTruthy();
   expect(screen.getAllByText('总计 42')).toHaveLength(2);
   click('清空对话');
+  const dialog = screen.getByRole('alertdialog', { name: '清空追问记录？' });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByText('措施？')).toBeTruthy();
+  click('清空对话');
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '清空对话' }));
   await waitFor(() => expect(screen.queryByText('措施？')).toBeNull());
   expect(screen.getByText('供水摘要')).toBeTruthy();
   expect(await listMessages((await listHistory())[0]!.id)).toEqual([]);
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+test('上滚后回车提交新追问自动贴底，流式回答中再次上滚暂停跟随并可一键恢复', async () => {
+  await configure();
+  senderPage = '/sidepanel.html';
+  await savePage({
+    rawUrl: document.URL, title: '研究', sourceType: 'webpage', extractedText: '供水',
+    summaryMarkdown: '研究报告', profileName: '阅读', modelId: 'demo', templateId: 'deep',
+  });
+  let output: ReadableStreamDefaultController<Uint8Array>;
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(new ReadableStream({ start(c) { output = c; } })));
+  render(<Panel />);
+  const field = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: '追问' });
+  expect(field.rows).toBe(1);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '发送' }).disabled).toBe(true);
+  const viewport = screen.getByRole('main');
+  expect(viewport.contains(field)).toBe(false);
+  let height = 700;
+  Object.defineProperties(viewport, {
+    scrollHeight: { get: () => height }, clientHeight: { value: 400 },
+    scrollTo: { value: ({ top }: ScrollToOptions) => { viewport.scrollTop = Math.min(top!, height - 400); } },
+  });
+  viewport.scrollTop = 300;
+  fireEvent.scroll(viewport);
+  viewport.scrollTop = 100;
+  fireEvent.scroll(viewport);
+  change('追问', '第一行');
+  fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+  expect(fetch).not.toHaveBeenCalled();
+  change('追问', '第一行\n第二行');
+  fireEvent.keyDown(field, { key: 'Enter' });
+  await screen.findByText('正在回答…');
+  expect(viewport.scrollTop).toBe(300);
+  expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+  expect(field.value).toBe('');
+  expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
+  const write = async (content: string) => {
+    height += 100;
+    output.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`));
+    await screen.findByText(new RegExp(`${content}$`));
+  };
+  await write('回答甲');
+  expect(viewport.scrollTop).toBe(400);
+  viewport.scrollTop = 370;
+  fireEvent.scroll(viewport);
+  await write('回答乙');
+  expect(viewport.scrollTop).toBe(370);
+  click('滚动到底部');
+  expect(viewport.scrollTop).toBe(500);
+  expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+  await write('回答丙');
+  expect(viewport.scrollTop).toBe(600);
+  output!.close();
+  await screen.findByText('清空对话');
+});
+
+test('缺密钥的缓存仍可阅读，重新总结或追问只提示设置并保留草稿', async () => {
+  await savePage({
+    rawUrl: document.URL, title: '研究', sourceType: 'webpage', extractedText: '供水',
+    summaryMarkdown: '已保存的报告', profileName: '阅读', modelId: 'demo', templateId: 'deep',
+  });
+  senderPage = '/sidepanel.html';
+  render(<Panel />);
+  await screen.findByText('已保存的报告');
+  click('重新总结');
+  expect(screen.getByRole('alert').textContent).toContain('尚未配置 API Key');
+  expect(screen.getByRole('button', { name: '打开模型设置' })).toBeTruthy();
+  await ask('等我配置好');
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  expect(screen.getByDisplayValue('等我配置好')).toBeTruthy();
+  expect(screen.getByText('已保存的报告')).toBeTruthy();
+  expect(fakeBrowser.runtime.connect).not.toHaveBeenCalled();
+  expect(fakeBrowser.scripting.executeScript).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test('追问等待首包有心跳，流式显示后停止、失败均不保存，重试只提交一轮', async () => {
@@ -365,6 +476,7 @@ test('追问等待首包有心跳，流式显示后停止、失败均不保存�
   expect(panelMessages).toEqual([{ type: 'ping' }]);
   output!.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"**部分回答**","reasoning_content":"分析"}}]}\n\n'));
   await vi.waitFor(() => expect(screen.getByText('部分回答')).toBeTruthy());
+  click('思考过程');
   expect(screen.getByText('分析')).toBeTruthy();
   click('停止生成');
   expect(vi.mocked(fetch).mock.calls[0]![1]?.signal?.aborted).toBe(true);
@@ -406,9 +518,15 @@ test('跨设备同页合并后保留追问和独立划词，失败的重新总�
   vi.mocked(fetch).mockResolvedValueOnce(new Response('failure', { status: 429 }));
   render(<Panel />);
   await screen.findByText('远程摘要');
+  click('分段要点（1）');
   expect(screen.getByText('旧要点')).toBeTruthy();
+  const regenerate = screen.getByRole('button', { name: '重新总结' });
+  regenerate.focus();
   click('重新总结');
-  fireEvent.click(await screen.findByText('取消'));
+  const dialog = await screen.findByRole('alertdialog', { name: '替换当前摘要？' });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(regenerate));
   expect(fetch).not.toHaveBeenCalled();
   expect(screen.getByText('历史回复')).toBeTruthy();
   click('重新总结');
@@ -491,6 +609,7 @@ test('设置页备份默认不含模型和密钥，显式选择可恢复配置�
     expect(this.download).toMatch(/\.json$/);
   });
   render(<Options />);
+  await openSection('外观与数据备份');
   const include = await screen.findByLabelText<HTMLInputElement>('同时包含模型配置与 API Key');
   expect(include.checked).toBe(false);
   async function download() {
@@ -519,10 +638,16 @@ test('设置页备份默认不含模型和密钥，显式选择可恢复配置�
     upload(full);
     await screen.findByText(/导入完成.*1 条历史.*1 条消息/);
     expect(await listHistory()).toEqual([record]);
-    expect(screen.getByDisplayValue('demo')).toBeTruthy();
-    expect(screen.getByDisplayValue<HTMLSelectElement>('英语').value).toBe('English');
-    expect(screen.getAllByText('备份模板')).toHaveLength(1);
-    expect((screen.getByLabelText('API Key') as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('combobox', { name: '默认输出语言' }).textContent).toBe('英语');
+    const models = await openSection('模型配置');
+    expect(models.getByDisplayValue('demo')).toBeTruthy();
+    expect(models.getByLabelText<HTMLInputElement>('API Key').value).toBe('');
+    change('Model ID', 'unsaved');
+    const templates = await openSection('提示词模板');
+    expect(templates.getAllByText('备份模板')).toHaveLength(1);
+    expect(templates.getByLabelText<HTMLInputElement>('模板名称').value).not.toBe('未保存');
+    change('模板名称', '未保存');
+    await openSection('外观与数据备份');
     const roundTrip = JSON.parse(await download());
     expect(roundTrip.messages).toEqual(full.messages);
     expect(roundTrip.profiles).toEqual(full.profiles);
@@ -554,10 +679,11 @@ test('切轨只拉取字幕，用户确认后总结，时间戳跳主视频且�
   vi.mocked(fetch).mockResolvedValueOnce(subtitles('中文内容')).mockResolvedValueOnce(subtitles('English text'))
     .mockResolvedValueOnce(answer('[03:45] 主题 **[01:02:10]** `[00:11]` [00:12](https://example.com)\n\n```\n[00:13]\n```'));
   const panel = render(<Panel />);
-  const selector = await screen.findByLabelText<HTMLSelectElement>('字幕轨道');
-  expect(selector.value).toBe('zh-Hans');
+  const selector = await screen.findByRole('combobox', { name: '字幕轨道' });
+  expect(selector.textContent).toBe('zh-Hans');
   expect(screen.getByText('YouTube 视频')).toBeTruthy();
-  change('字幕轨道', 'en');
+  await choose('字幕轨道', 'en');
+  click('查看/编辑原文');
   await screen.findByDisplayValue('[03:45] English text');
   expect(fetch).toHaveBeenCalledTimes(2);
   click('开始总结');
@@ -578,13 +704,14 @@ test('切轨只拉取字幕，用户确认后总结，时间戳跳主视频且�
   vi.mocked(fetch).mockClear();
   render(<Panel />);
   await screen.findByText('重新总结');
-  expect(screen.getByDisplayValue('en')).toBeTruthy();
+  expect(screen.getByLabelText('字幕轨道').textContent).toBe('en');
   expect(screen.getByText('本地摘要')).toBeTruthy();
   click('[01:02:10]');
   await waitFor(() => expect(video.currentTime).toBe(3730));
   expect(fetch).not.toHaveBeenCalled();
   vi.mocked(fetch).mockResolvedValueOnce(subtitles('新轨道'));
-  change('字幕轨道', 'zh-Hans');
+  await choose('字幕轨道', 'zh-Hans');
+  click('查看/编辑原文');
   await screen.findByDisplayValue('[03:45] 新轨道');
   expect(screen.getByText('摘要字幕：en')).toBeTruthy();
   expect(fetch).toHaveBeenCalledOnce();
@@ -632,8 +759,9 @@ test('微调视频字幕后仍要求时间戳，摘要可跳转且缓存重开�
   vi.mocked(fetch).mockResolvedValueOnce(Response.json({ events: [{ tStartMs: 12000, segs: [{ utf8: '初稿' }] }] }))
     .mockResolvedValueOnce(answer('[00:12] 要点')).mockResolvedValueOnce(answer('重新生成'));
   const panel = render(<Panel />);
+  await screen.findByLabelText('字幕轨道');
+  click('查看/编辑原文');
   await screen.findByDisplayValue('[00:12] 初稿');
-  fireEvent.click(screen.getByText('查看/编辑原文'));
   change('待发送原文', '[00:12] 校订稿');
   click('开始总结');
   await screen.findByText('重新总结');
@@ -648,6 +776,28 @@ test('微调视频字幕后仍要求时间戳，摘要可跳转且缓存重开�
   click('重新总结');
   await screen.findByText('重新生成');
   expect(JSON.parse(String(vi.mocked(fetch).mock.calls[2]![1]?.body)).messages).toEqual(messages);
+});
+
+test('视频重新总结失败后改用标题和简介，仍能取消覆盖并继续重试', async () => {
+  await videoTab([]);
+  vi.mocked(fetch).mockResolvedValueOnce(answer('旧摘要')).mockResolvedValueOnce(answer('旧回复'))
+    .mockResolvedValueOnce(new Response('', { status: 429 }));
+  render(<Panel />);
+  fireEvent.click(await screen.findByText('仅总结标题与简介'));
+  await ask('问题');
+  await screen.findByText('清空对话');
+  click('重新总结');
+  fireEvent.click(await screen.findByText('确认重新总结'));
+  await screen.findByText('重试');
+  click('重新读取字幕');
+  fireEvent.click(await screen.findByText('仅总结标题与简介'));
+  const dialog = await screen.findByRole('alertdialog', { name: '替换当前摘要？' });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  const retry = screen.getByRole<HTMLButtonElement>('button', { name: '重试' });
+  expect(retry.disabled).toBe(false);
+  await waitFor(() => expect(document.activeElement).toBe(retry));
+  expect(screen.getByText('旧回复')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 test.each(['仅总结标题与简介', '手动粘贴字幕/文案总结', '查看/编辑原文'])('无字幕时选择%s立即清除降级提示并生成摘要', async action => {
@@ -666,7 +816,7 @@ test.each(['仅总结标题与简介', '手动粘贴字幕/文案总结', '查�
   expect(screen.queryByText('手动粘贴字幕/文案总结')).toBeNull();
   const manual = action !== '仅总结标题与简介';
   if (manual) {
-    expect(screen.getByText('查看/编辑原文').closest('details')!.open).toBe(true);
+    expect(screen.getByRole('button', { name: '查看/编辑原文', expanded: true })).toBeTruthy();
     if (!direct) change('待发送原文', '自行录入的讲稿');
     click('开始总结');
   }
@@ -676,6 +826,23 @@ test.each(['仅总结标题与简介', '手动粘贴字幕/文案总结', '查�
   expect(body).toContain('今日课程');
   expect(body).toContain(manual ? '自行录入的讲稿' : '课程简介');
   expect(body).not.toContain('未检测到可用字幕');
+});
+
+test('历史划词预览只显示一枚来源标记和纯文本，详情保留 Markdown', async () => {
+  await saveSelection({ title: 'Excerpt', rawUrl: 'https://example.com', extractedText: 'Source',
+    summaryMarkdown: '# Key points\n\n**Bold** `code` [source](https://example.com)',
+    modelId: 'demo', profileName: 'Demo', templateId: 'brief' });
+  await fakeBrowser.storage.local.set({ uiLanguage: 'en' });
+  render(<Panel />);
+  fireEvent.click(await screen.findByRole('button', { name: 'History' }));
+  const entry = await screen.findByRole('button', { name: 'Excerpt' });
+  expect(entry.textContent?.match(/Selection/g)).toHaveLength(1);
+  expect(within(entry).getByText('Key points Bold code source')).toBeTruthy();
+  click('Excerpt');
+  click('Source text');
+  expect(screen.getByText('Source')).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Key points' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'source' })).toBeTruthy();
 });
 
 test('历史来源筛选与关键词叠加，视频同时包含两个站点', async () => {
@@ -718,6 +885,7 @@ test('完成后切 Tab 和站内导航只读缓存，历史支持搜索、回看
   expect(screen.queryByText('提高供水效率')).toBeNull();
   await act(async () => { await fakeBrowser.tabs.update(2, { url: `${document.URL}?utm_medium=feed#abc` }); });
   await screen.findByText('提高供水效率');
+  click('思考过程');
   expect(screen.getByText('推理依据')).toBeTruthy();
   expect(screen.getByText('总计 42')).toBeTruthy();
   await act(async () => { await fakeBrowser.tabs.update(2, { url: 'https://other.example/new' }); });
@@ -734,14 +902,93 @@ test('完成后切 Tab 和站内导航只读缓存，历史支持搜索、回看
   }
   click('用水报告');
   expect((await screen.findByRole('article', { name: '网页摘要' })).textContent).toBe('提高供水效率');
-  expect(screen.getByText('城市用水规划正文', { selector: 'pre' })).toBeTruthy();
+  expectExportFooter('复制 Markdown', 'Token 用量');
+  click('原文');
+  expect(within(screen.getByRole('main')).getByText('城市用水规划正文')).toBeTruthy();
   click('返回列表');
+  click('删除用水报告');
+  const dialog = screen.getByRole('alertdialog', { name: '删除这条历史记录？' });
+  expect(dialog.textContent).toContain('用水报告');
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(await listHistory()).toHaveLength(1);
   click('删除用水报告');
   click('确认删除');
   await screen.findByText('暂无历史记录');
   click('返回当前页');
   await screen.findByText('开始总结');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+test('设置分区支持键盘导航，初始模型直接填充预设，保存后清除未保存提示', async () => {
+  render(<Options />);
+  const tabs = within(await screen.findByRole('tablist', { name: '设置分区' }));
+  expect(tabs.getAllByRole('tab')).toHaveLength(3);
+  const models = tabs.getByRole('tab', { name: '模型配置', selected: true });
+  expect(screen.getByRole('combobox', { name: '协议' }).textContent).toBe('OpenAI 兼容');
+  expect(screen.getByRole('button', { name: /默认模型.*OpenAI 兼容.*需要密钥/, pressed: true })).toBeTruthy();
+  expect(screen.queryByText('有未保存的更改')).toBeNull();
+  change('Model ID', 'draft');
+  expect(screen.getByText('有未保存的更改')).toBeTruthy();
+  click('DeepSeek');
+  expect(screen.getByText('新模型')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /默认模型.*需要密钥/ }));
+  expect(screen.queryByText('有未保存的更改')).toBeNull();
+  click('Ollama（本地）');
+  expect(screen.getByText('有未保存的更改')).toBeTruthy();
+  fireEvent.keyDown(models, { key: 'ArrowDown' });
+  await screen.findByRole('tabpanel', { name: '提示词模板' });
+  await openSection('外观与数据备份');
+  const editor = await openSection('模型配置');
+  expect(editor.getByDisplayValue('llama3.2')).toBeTruthy();
+  click('保存设置');
+  await screen.findByText('设置已保存');
+  expect(screen.queryByText('有未保存的更改')).toBeNull();
+  expect(screen.getByRole('button', { name: /Ollama.*默认模型.*本地免密/, pressed: true })).toBeTruthy();
+  expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).profiles).toHaveLength(1);
+});
+
+test.each([
+  ['zh-CN', '提示词模板', '系统提示词', '用户模板', '有未保存的更改'],
+  ['en', 'Prompt Templates', 'System prompt', 'User prompt template', 'Unsaved changes'],
+])('%s 变量默认插入用户模板，并在上次聚焦的编辑器中替换选区、连续插入', async (uiLanguage, tab, systemLabel, userLabel, dirty) => {
+  await fakeBrowser.storage.local.set({ uiLanguage });
+  render(<Options />);
+  const editor = await openSection(tab);
+  const user = editor.getByLabelText<HTMLTextAreaElement>(userLabel);
+  const system = editor.getByLabelText<HTMLTextAreaElement>(systemLabel);
+  const original = user.value;
+  user.setSelectionRange(0, 0);
+  click('{{title}}');
+  expect(document.activeElement).toBe(user);
+  expect(user.value).toBe(`{{title}}${original}`);
+  expect(editor.getByText(dirty)).toBeTruthy();
+  change(systemLabel, 'A: replace.');
+  fireEvent.focus(system);
+  system.setSelectionRange(3, 10);
+  for (const variable of ['{{sourceType}}', '{{content}}', '{{language}}']) click(variable);
+  expect(system.value).toBe('A: {{sourceType}}{{content}}{{language}}.');
+  expect(system.selectionStart).toBe(system.value.length - 1);
+  expect(document.activeElement).toBe(system);
+  user.focus();
+  user.setSelectionRange(0, 9);
+  click('{{url}}');
+  expect(user.value).toBe(`{{url}}${original}`);
+});
+
+test('切换或新建模板后，变量重新默认插入用户模板', async () => {
+  render(<Options />);
+  const editor = await openSection('提示词模板');
+  const system = editor.getByLabelText<HTMLTextAreaElement>('系统提示词');
+  const user = editor.getByLabelText<HTMLTextAreaElement>('用户模板');
+  for (const action of ['深入 内置', '新建模板']) {
+    system.focus();
+    click(action);
+    const original = user.value;
+    user.setSelectionRange(0, 0);
+    click('{{url}}');
+    expect(user.value).toBe(`{{url}}${original}`);
+  }
 });
 
 test('已保存密钥仅在规范化地址和协议都相同时可复用', async () => {
@@ -756,7 +1003,7 @@ test('已保存密钥仅在规范化地址和协议都相同时可复用', async
   expect(key.placeholder).toBe('输入 API Key');
   change('Base URL', 'http://localhost:11434/v1');
   expect(key.required).toBe(false);
-  change('协议', 'anthropic');
+  await choose('协议', 'Anthropic 原生');
   change('Base URL', 'https://model.example/v1');
   expect(key.required).toBe(true);
   expect(key.placeholder).toBe('输入 API Key');
@@ -785,7 +1032,7 @@ test('模型保存报错后设为默认，立即清除旧错误', async () => {
   expect((await screen.findByRole('alert')).textContent).toContain('Model ID');
   click('设为默认');
   expect(screen.queryByRole('alert')).toBeNull();
-  await screen.findByText('默认模型');
+  await screen.findByRole('button', { name: /副本.*默认模型/, pressed: true });
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
@@ -794,10 +1041,10 @@ test('新增 Gemini，设为默认并复制，删除副本不影响原配置', a
   render(<Options />);
   await screen.findByDisplayValue('demo');
   click('新建模型');
-  change('协议', 'anthropic');
+  await choose('协议', 'Anthropic 原生');
   expect(screen.getByDisplayValue('https://api.anthropic.com')).toBeTruthy();
-  change('协议', 'gemini');
-  expect(screen.getByRole('option', { name: '极高' })).toBeTruthy();
+  await choose('协议', 'Gemini 原生');
+  await choose('思考等级', '极高');
   expect(screen.getByDisplayValue('https://generativelanguage.googleapis.com')).toBeTruthy();
   expect(screen.getByDisplayValue('gemini-3.8-flash')).toBeTruthy();
   expect(Array.from(document.querySelectorAll('datalist option'), el => el.getAttribute('value')))
@@ -808,60 +1055,80 @@ test('新增 Gemini，设为默认并复制，删除副本不影响原配置', a
   click('保存设置');
   await screen.findByText('设置已保存');
   click('设为默认');
-  await screen.findByText('默认模型');
+  await screen.findByRole('button', { name: /速读.*默认模型.*Gemini 原生.*已保存密钥/, pressed: true });
   click('复制模型');
-  await screen.findByRole('option', { name: '速读 副本', selected: true });
+  await screen.findByRole('button', { name: /速读 副本/, pressed: true });
   const result = await fakeBrowser.runtime.sendMessage({ type: 'get-profile' });
   expect(result.profiles).toHaveLength(3);
-  expect(result.profile).toMatchObject({ name: '速读', protocol: 'gemini', maxContextChars: 12000 });
+  expect(result.profile).toMatchObject({ name: '速读', protocol: 'gemini', maxContextChars: 12000, thinkingLevel: 'xhigh' });
   expect(result.profiles[2]).toMatchObject({ hasApiKey: true, name: '速读 副本' });
   expect(JSON.stringify(result)).not.toMatch(/gemini-test|test-only/);
   click('删除模型');
+  const dialog = screen.getByRole('alertdialog', { name: '删除模型配置？', description: /速读 副本/ });
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByRole('button', { name: /速读 副本/, pressed: true })).toBeTruthy();
+  click('删除模型');
   click('确认删除');
-  await waitFor(() => expect(screen.queryByRole('option', { name: '速读 副本' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: /速读 副本/ })).toBeNull());
   expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).profiles).toHaveLength(2);
 });
 
 test('模板保存报错后切换语言，立即清除旧错误', async () => {
   render(<Options />);
-  await screen.findByLabelText('系统提示词');
+  await openSection('提示词模板');
   change('系统提示词', '   ');
   click('保存模板');
   expect((await screen.findByRole('alert')).textContent).toContain('提示词模板');
-  change('默认输出语言', 'English');
+  await openSection('外观与数据备份');
+  await choose('默认输出语言', '英语');
   expect(screen.queryByRole('alert')).toBeNull();
   await screen.findByText('语言已保存');
+  await openSection('提示词模板');
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('编辑内置模板、新增自定义模板、恢复预设不覆盖自定义模板，并可删除自定义模板', async () => {
   const view = render(<Options />);
-  const list = await screen.findByLabelText<HTMLSelectElement>('编辑模板');
-  expect(Array.from(list.options, o => o.text)).toEqual(['简单', '深入', '视频分段时间戳']);
-  const preset = list.value;
+  await openSection('提示词模板');
+  const list = within(screen.getByRole('group', { name: '编辑模板' }));
+  expect(list.getAllByRole('button', { name: /内置/ })).toHaveLength(3);
+  expect(list.getByRole('button', { name: '深入 内置' })).toBeTruthy();
+  expect(list.getByRole('button', { name: '视频分段时间戳 内置' })).toBeTruthy();
+  const preset = list.getByRole('button', { name: '简单 内置', pressed: true });
   const original = (screen.getByLabelText('系统提示词') as HTMLTextAreaElement).value;
   expect(screen.queryByRole('button', { name: '删除模板' })).toBeNull();
   change('系统提示词', '新的规则');
+  expect(screen.getByText('有未保存的更改')).toBeTruthy();
   click('保存模板');
   await screen.findByText('模板已保存');
+  expect(screen.queryByText('有未保存的更改')).toBeNull();
   click('新建模板');
   change('模板名称', '研究笔记');
   change('系统提示词', '列出证据');
   change('用户模板', '笔记：{{content}}');
   click('保存模板');
-  await screen.findByRole('option', { name: '研究笔记', selected: true });
-  const custom = list.value;
-  change('编辑模板', preset);
+  await list.findByRole('button', { name: '研究笔记 自定义', pressed: true });
+  change('模板名称', '未保存的名称');
+  fireEvent.click(preset);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(screen.getByDisplayValue('新的规则')).toBeTruthy();
   click('恢复内置默认');
   await screen.findByDisplayValue(original);
   view.unmount();
   render(<Options />);
-  await screen.findByRole('option', { name: '研究笔记' });
-  change('编辑模板', custom);
+  await openSection('提示词模板');
+  click('研究笔记 自定义');
   expect(screen.getByDisplayValue('笔记：{{content}}')).toBeTruthy();
   click('删除模板');
-  await waitFor(() => expect(screen.queryByRole('option', { name: '研究笔记' })).toBeNull());
+  expect(screen.getByRole('alertdialog', { name: '删除自定义模板？', description: /研究笔记/ })).toBeTruthy();
+  click('取消');
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByRole('button', { name: '研究笔记 自定义', pressed: true })).toBeTruthy();
+  click('删除模板');
+  click('确认删除');
+  await screen.findByText('模板已删除');
+  expect(screen.queryByRole('button', { name: /研究笔记/ })).toBeNull();
 });
 
 test.each(['localhost', '127.0.0.1', '[::1]', 'localhost.example', '192.168.1.1'])(
@@ -891,19 +1158,26 @@ test.each(['localhost', '127.0.0.1', '[::1]', 'localhost.example', '192.168.1.1'
 test('快速填充七个服务商为独立草稿，不把自定义配置的密钥带到本地', async () => {
   await configure();
   render(<Options />);
-  const presets = await screen.findByLabelText<HTMLSelectElement>('服务商预设');
-  expect(Array.from(presets.options).slice(1).map(o => o.text)).toEqual([
+  const presets = within(await screen.findByRole('group', { name: '服务商预设' })).getAllByRole('button');
+  expect(presets.map(o => o.textContent)).toEqual([
     'OpenAI', 'DeepSeek', 'OpenRouter', 'SiliconFlow', 'Anthropic', 'Gemini', 'Ollama（本地）',
   ]);
   change('API Key', 'unsaved');
-  for (const option of Array.from(presets.options).slice(1)) {
-    change('服务商预设', option.value);
+  for (const option of presets) {
+    fireEvent.click(option);
     expect(screen.getByLabelText<HTMLInputElement>('Model ID').value).not.toBe('demo');
     expect(screen.getByLabelText<HTMLInputElement>('API Key').value).toBe('');
   }
   expect(screen.getByDisplayValue('http://localhost:11434/v1')).toBeTruthy();
   click('保存设置');
   await screen.findByText('设置已保存');
+  const profiles = within(screen.getByRole('group', { name: '编辑模型' }));
+  expect(profiles.getByRole('button', { name: /Ollama.*OpenAI 兼容.*本地免密/, pressed: true })).toBeTruthy();
+  change('Model ID', 'discard');
+  fireEvent.click(profiles.getByRole('button', { name: /默认模型.*已保存密钥/ }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(screen.getByDisplayValue('demo')).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>('API Key').value).toBe('');
   expect(await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).toMatchObject({
     profile: { model: 'demo' }, profiles: [{ hasApiKey: true }, { hasApiKey: false, protocol: 'openai-compatible' }],
   });
@@ -947,9 +1221,12 @@ test('仅设置页可测试草稿，同地址复用密钥，换址拒绝，切�
   click('测试连接');
   await screen.findByText(/请重新输入 API Key/);
   expect(fetch).toHaveBeenCalledTimes(1);
-  change('界面语言', 'en');
-  await screen.findByText('Test Connection');
-  change('Provider preset', 'Ollama');
+  await openSection('外观与数据备份');
+  await choose('界面语言', 'English');
+  await openSection('Model Profiles');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByDisplayValue('draft')).toBeTruthy();
+  click('Ollama (local)');
   click('Test Connection');
   await screen.findByText(/HTTP 429: Insufficient quota/);
   expect(screen.queryByText(/private-test/)).toBeNull();
@@ -981,6 +1258,7 @@ test('打开只读当前页，点击后发送正文并在流结束前安全渲�
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.click(start);
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+  expect(screen.getByRole('status').textContent).toContain('正在生成摘要');
   const [url, init] = vi.mocked(fetch).mock.calls[0]!;
   expect(url).toBe('https://model.example/v1/chat/completions');
   expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer test-only');
@@ -992,10 +1270,12 @@ test('打开只读当前页，点击后发送正文并在流结束前安全渲�
   ));
   write('## 用水摘要\n\n');
   expect(await screen.findByRole('heading', { name: '用水摘要' })).toBeTruthy();
+  expect(screen.getByRole('article', { name: '网页摘要' }).getAttribute('aria-busy')).toBe('true');
   expect(screen.getByRole('button', { name: '停止生成' })).toBeTruthy();
   write('**节约用水**\n\n<img src="https://example.org" onerror="alert(1)">');
   output!.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
   await screen.findByRole('button', { name: '重新总结' });
+  expect(screen.queryByRole('button', { name: '开始总结' })).toBeNull();
   expect(screen.getByText('节约用水').tagName).toBe('STRONG');
   expect(document.querySelector('img')).toBeNull();
 });
@@ -1010,33 +1290,38 @@ test('侧边栏一键换模型，生成时可展开思考，结束后折叠并�
   let output: ReadableStreamDefaultController<Uint8Array>;
   vi.mocked(fetch).mockResolvedValue(new Response(new ReadableStream({ start(c) { output = c; } })));
   render(<Panel />);
-  const model = await screen.findByRole<HTMLOptionElement>('option', { name: '速读' });
-  change('当前模型', model.value);
+  await choose('当前模型', '速读');
   expect(fetch).not.toHaveBeenCalled();
   fireEvent.click(await screen.findByRole('button', { name: '开始总结' }));
   await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
   expect(vi.mocked(fetch).mock.calls[0]![0]).toContain('https://gemini.example/v1beta/');
   output!.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"thought":true,"text":"思考内容"}]}}]}\n\n'));
-  const toggle = await screen.findByText('思考过程');
+  const toggle = await screen.findByRole('button', { name: '思考过程', expanded: false });
+  expect(screen.getByText('正在思考…')).toBeTruthy();
   fireEvent.click(toggle);
-  expect(toggle.closest('details')!.open).toBe(true);
+  expect(toggle.getAttribute('aria-expanded')).toBe('true');
   expect(screen.getByText('思考内容')).toBeTruthy();
-  output!.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"摘要结果"}]}}],"usageMetadata":{"promptTokenCount":20,"thoughtsTokenCount":3,"candidatesTokenCount":4,"totalTokenCount":27}}'));
+  output!.enqueue(new TextEncoder().encode('data: {"candidates":[{"content":{"parts":[{"text":"摘要结果"}]}}],"usageMetadata":{"promptTokenCount":20,"thoughtsTokenCount":3,"candidatesTokenCount":4,"totalTokenCount":27}}\n\n'));
+  await screen.findByRole('article', { name: '网页摘要', busy: true });
+  expect(screen.queryByText('正在思考…')).toBeNull();
   output!.close();
   await screen.findByText('重新总结');
-  expect(screen.getByText('思考过程').closest('details')!.open).toBe(false);
+  expect(screen.getByRole('button', { name: '思考过程', expanded: false })).toBeTruthy();
+  expect(screen.queryByText('正在思考…')).toBeNull();
+  expectExportFooter('复制 Markdown', 'Token 用量');
   expect(screen.getByRole('article', { name: '网页摘要' }).textContent).toBe('摘要结果');
   expect(screen.getByLabelText('Token 用量').textContent).toMatch(/输入 20.*输出 4.*思考 3.*总计 27/);
-  expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).activeProfileId).toBe(model.value);
+  expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).profile.name).toBe('速读');
 });
 
 test('输出语言独立于自定义模板，切换后下一次请求立即生效且不二次替换原文', async () => {
   await configure();
   const view = render(<Options />);
-  await screen.findByLabelText('默认输出语言');
-  expect(screen.getByLabelText<HTMLSelectElement>('默认输出语言').value).toBe('简体中文');
-  change('默认输出语言', 'English');
+  await openSection('外观与数据备份');
+  expect(screen.getByRole('combobox', { name: '默认输出语言' }).textContent).toBe('简体中文');
+  await choose('默认输出语言', '英语');
   await screen.findByText('语言已保存');
+  await openSection('提示词模板');
   click('新建模板');
   change('模板名称', '笔记');
   change('系统提示词', '列出证据');
@@ -1049,14 +1334,32 @@ test('输出语言独立于自定义模板，切换后下一次请求立即生�
   senderPage = '/sidepanel.html';
   vi.mocked(fetch).mockResolvedValue(new Response('data: {"choices":[{"delta":{"content":"OK"}}]}'));
   render(<Panel />);
-  const option = await screen.findByRole<HTMLOptionElement>('option', { name: '笔记' });
-  change('提示词模板', option.value);
+  await choose('提示词模板', '笔记');
   fireEvent.click(await screen.findByRole('button', { name: '开始总结' }));
   await screen.findByText('OK');
   const body = JSON.parse(String(vi.mocked(fetch).mock.calls[0]![1]?.body));
   expect(body.messages[0].content).toMatch(/列出证据.*English/s);
   expect(body.messages[1].content).toBe('笔记《供水》：价格 $& {{language}}');
-  expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).activeTemplateId).toBe(option.value);
+  expect((await listHistory())[0]!.templateId).toBe((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).activeTemplateId);
+});
+
+test('切换模板只更新偏好，手动生成后重新总结收进当前网页区域', async () => {
+  await configure();
+  senderPage = '/sidepanel.html';
+  render(<Panel />);
+  await screen.findByText('开始总结');
+  await choose('提示词模板', '深入');
+  expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).activeTemplateId).toBe('deep');
+  expect(fakeBrowser.scripting.executeScript).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(answer('深入摘要'));
+  click('开始总结');
+  const page = within(screen.getByRole('region', { name: '当前网页' }));
+  await page.findByRole('button', { name: '重新总结' });
+  expect(screen.queryByText('开始总结')).toBeNull();
+  await choose('提示词模板', '简单');
+  expect(screen.getByText('深入摘要')).toBeTruthy();
+  expect(fetch).toHaveBeenCalledOnce();
 });
 
 test('按需预览只提取一次，编辑更新字数，折叠后仍只发送修改版', async () => {
@@ -1085,17 +1388,35 @@ test('按需预览只提取一次，编辑更新字数，折叠后仍只发送�
   expect(payload).not.toContain('城市用水规划正文');
 });
 
-test('未配置密钥时提示设置，不读取正文也不请求模型', async () => {
+test('未配置密钥时直接引导设置，不读取正文或字幕；切换到免密 Ollama 可总结', async () => {
+  await fakeBrowser.runtime.sendMessage({ type: 'save-profile', input: {
+    id: '', name: 'Ollama', protocol: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
+    model: 'llama3.2', apiKey: '', maxContextChars: 12000,
+  } });
+  senderPage = '/sidepanel.html';
+  const open = vi.spyOn(fakeBrowser.runtime, 'openOptionsPage').mockResolvedValue();
+  await fakeBrowser.tabs.update(1, { url: 'https://www.youtube.com/watch?v=lesson' });
   render(<Panel />);
-  fireEvent.click(await screen.findByRole('button', { name: '开始总结' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('尚未配置 API Key');
+  await screen.findByText('当前模型需要 API Key');
+  expect(screen.queryByRole('button', { name: '开始总结' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '查看/编辑原文' })).toBeNull();
+  click('打开模型设置');
+  expect(open).toHaveBeenCalledOnce();
+  await act(async () => { await fakeBrowser.tabs.update(1, { url: document.URL }); });
+  await screen.findByText(document.URL);
+  await choose('当前模型', 'Ollama');
+  await screen.findByText('开始总结');
   expect(fakeBrowser.scripting.executeScript).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
+  vi.mocked(fetch).mockResolvedValueOnce(answer('本地结果'));
+  click('开始总结');
+  await screen.findByText('本地结果');
+  expect(vi.mocked(fetch).mock.calls[0]![0]).toBe('http://localhost:11434/v1/chat/completions');
 });
 
 test('切换到内部页时更新 URL，禁止总结', async () => {
   render(<Panel />);
-  await screen.findByRole('button', { name: '开始总结' });
+  await screen.findByText('打开模型设置');
   await act(async () => { await fakeBrowser.tabs.create({ active: true, url: 'edge://settings/' }); });
   expect((await screen.findByRole('alert')).textContent).toContain('内部页');
   expect(screen.getByText('edge://settings/')).toBeTruthy();
@@ -1240,6 +1561,31 @@ test.each(['会话存储', '实时广播'])('多窗口划词通过%s仅由目标
   expect(await listHistory()).toMatchObject([{ recordType: 'selection', extractedText: '选中段落' }]);
 });
 
+test('划词停止后切换到缺密钥的模型，重新总结引导设置并保留部分结果', async () => {
+  await fakeBrowser.runtime.sendMessage({ type: 'save-profile', input: {
+    id: '', name: 'Ollama', protocol: 'openai-compatible', baseUrl: 'http://localhost:11434/v1',
+    model: 'llama3.2', apiKey: '', maxContextChars: 12000,
+  } });
+  senderPage = '/sidepanel.html';
+  await fakeBrowser.storage.session.set({ pendingSelection: {
+    id: 'selection', text: '选中段落', title: '研究', rawUrl: document.URL, tabId: 1, createdAt: Date.now(),
+  } });
+  vi.mocked(fetch).mockResolvedValueOnce(new Response(new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"部分结果"}}]}\n\n')); },
+  })));
+  render(<Panel />);
+  await screen.findByText('划词片段');
+  await choose('当前模型', 'Ollama');
+  click('开始总结');
+  await screen.findByText('部分结果');
+  click('停止生成');
+  await choose('当前模型', 'OpenAI 兼容');
+  click('重新总结');
+  expect(fakeBrowser.runtime.connect).toHaveBeenCalledOnce();
+  expect(screen.getByRole('button', { name: '打开模型设置' })).toBeTruthy();
+  expect(screen.getByText('部分结果')).toBeTruthy();
+});
+
 test('右键划词先同步打开侧边栏再写会话存储，即刻流式总结并独立归档不覆盖整页缓存', async () => {
   await configure();
   const page = await savePage({
@@ -1362,12 +1708,14 @@ test('设置页模型、模板与恢复写入不回读，延迟通知不掩盖�
   click('保存设置');
   await screen.findByText('设置已保存');
   expect(runtime).not.toHaveBeenCalledWith({ type: 'get-profile' });
+  await openSection('提示词模板');
   change('模板名称', '修改模板');
   click('保存模板');
   await screen.findByText('模板已保存');
   expect(runtime).not.toHaveBeenCalledWith({ type: 'get-profile' });
   const data = { version: 1, summaries: [], messages: [], templates: [],
     preferences: { theme: 'dark', activeTemplateId: 'deep', activeProfileId: 'default', outputLanguage: 'English' } };
+  await openSection('外观与数据备份');
   fireEvent.change(screen.getByLabelText('导入备份'), { target: { files: [new File([JSON.stringify(data)], 'backup.json')] } });
   await screen.findByText(/导入完成/);
   const state = await fakeBrowser.storage.local.get(['profiles', 'templates', 'theme']);
@@ -1383,7 +1731,7 @@ test('设置页模型、模板与恢复写入不回读，延迟通知不掩盖�
 
 test('侧边栏写入响应前的外部变化不会丢失', async () => {
   render(<Panel />);
-  await screen.findByText('开始总结');
+  await screen.findByText('打开模型设置');
   const runtime = vi.mocked(fakeBrowser.runtime.sendMessage);
   const deliver = runtime.getMockImplementation()!;
   runtime.mockImplementationOnce(async (...args) => {
@@ -1392,13 +1740,13 @@ test('侧边栏写入响应前的外部变化不会丢失', async () => {
     return result;
   });
   click('切换到英文 (English)');
-  await screen.findByText('Start summary');
+  await screen.findByText('Open model settings');
   await waitFor(() => expect(document.documentElement.dataset.themeMode).toBe('dark'));
 });
 
 test('本地切换语言直接应用写入结果，即使后续读取暂不可用', async () => {
   render(<Panel />);
-  await screen.findByText('开始总结');
+  await screen.findByText('打开模型设置');
   const runtime = vi.mocked(fakeBrowser.runtime.sendMessage);
   const deliver = runtime.getMockImplementation()!;
   runtime.mockImplementation((...args) => {
@@ -1409,7 +1757,7 @@ test('本地切换语言直接应用写入结果，即使后续读取暂不可�
     return deliver(...args);
   });
   click('切换到英文 (English)');
-  await screen.findByText('Start summary');
+  await screen.findByText('Open model settings');
   await act(async () => { await fakeBrowser.storage.onChanged.trigger({ uiLanguage: { newValue: 'en' } }, 'local'); });
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -1427,13 +1775,15 @@ test('侧边栏无需聚焦即可同步本地主题、模型、模板、语言�
   await screen.findByLabelText('主题：暗色');
   expect(document.documentElement.dataset.theme).toBe('dark');
   await act(async () => { await local.set({ profiles: [...profiles, model] }); });
-  await screen.findByRole('option', { name: '新模型', selected: false });
+  fireEvent.keyDown(screen.getByLabelText('当前模型'), { key: 'ArrowDown' });
+  fireEvent.keyDown(await screen.findByRole('option', { name: '新模型', selected: false }), { key: 'Escape' });
   await act(async () => { await local.set({ activeProfileId: model.id }); });
-  await screen.findByDisplayValue('新模型');
+  await screen.findByText('新模型');
   await act(async () => { await local.set({ templates: [...templates, template] }); });
-  await screen.findByRole('option', { name: '新模板', selected: false });
+  fireEvent.keyDown(screen.getByLabelText('提示词模板'), { key: 'ArrowDown' });
+  fireEvent.keyDown(await screen.findByRole('option', { name: '新模板', selected: false }), { key: 'Escape' });
   await act(async () => { await local.set({ activeTemplateId: template.id }); });
-  await screen.findByDisplayValue('新模板');
+  await screen.findByText('新模板');
   vi.mocked(fakeBrowser.runtime.sendMessage).mockClear();
   await act(async () => { await local.set({ outputLanguage: 'English' }); });
   expect(fakeBrowser.runtime.sendMessage).toHaveBeenCalledWith({ type: 'get-profile' });
@@ -1449,14 +1799,14 @@ test('侧边栏无需聚焦即可同步本地主题、模型、模板、语言�
     } });
   });
   await screen.findByLabelText('主题：亮色');
-  expect(screen.getByDisplayValue('深入')).toBeTruthy();
-  expect(screen.getByDisplayValue(original.name)).toBeTruthy();
+  expect(screen.getByLabelText('提示词模板').textContent).toBe('深入');
+  expect(screen.getByLabelText('当前模型').textContent).toBe(original.name);
   panel.unmount();
 });
 
 test('侧边栏忽略非本地和无关配置变更，关闭后取消订阅', async () => {
   const panel = render(<Panel />);
-  await screen.findByText('开始总结');
+  await screen.findByText('打开模型设置');
   vi.mocked(fakeBrowser.runtime.sendMessage).mockClear();
   await fakeBrowser.storage.sync.set({ theme: 'dark' });
   await fakeBrowser.storage.local.set({ unrelated: true });
@@ -1500,11 +1850,18 @@ test('支持跟随系统、亮色、暗色三态主题切换并实时响应系�
 
   senderPage = '/options.html';
   render(<Options />);
-  const select = await screen.findByLabelText<HTMLSelectElement>('界面主题');
-  expect(select.value).toBe('dark');
-  fireEvent.change(select, { target: { value: 'light' } });
+  await openSection('外观与数据备份');
+  const themes = within(screen.getByRole('group', { name: '界面主题' }));
+  expect(themes.getByRole('button', { name: '暗色', pressed: true })).toBeTruthy();
+  click('亮色');
   await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
   expect((await fakeBrowser.runtime.sendMessage({ type: 'get-profile' })).theme).toBe('light');
+  click('跟随系统');
+  await themes.findByRole('button', { name: '跟随系统', pressed: true });
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  click('暗色');
+  await themes.findByRole('button', { name: '暗色', pressed: true });
+  expect(document.documentElement.dataset.themeMode).toBe('dark');
 });
 
 test('侧边栏挂载在异步配置返回前不覆写预应用的暗色主题缓存（无闪烁）', async () => {
@@ -1533,35 +1890,43 @@ test('中英文双向同步设置与侧边栏，不更改摘要语言、密钥�
   const options = render(<Options />);
   await screen.findByText('模型设置');
   expect(document.title).toBe('模型设置 · AI 网页总结');
-  expect(screen.getByText('可用变量：{{title}}、{{url}}、{{sourceType}}、{{content}}、{{language}}')).toBeTruthy();
   change('API Key', 'draft-key');
+  const variables = ['{{title}}', '{{url}}', '{{sourceType}}', '{{content}}', '{{language}}'];
+  await openSection('提示词模板');
+  expect(within(screen.getByRole('group', { name: '可用变量' })).getAllByRole('button').map(b => b.textContent)).toEqual(variables);
   const panel = render(<Panel />);
-  await screen.findByText('开始总结');
+  await screen.findByText('打开模型设置');
   expect(document.title).toBe('AI 网页总结');
   senderPage = '/sidepanel.html';
   click('切换到英文 (English)');
-  await screen.findByText('Start summary');
+  await screen.findByText('Open model settings');
   await screen.findByText('Model settings');
   expectEnglish(panel.container);
   expectEnglish(options.container);
-  expect(screen.getByRole('option', { name: '简体中文' })).toBeTruthy();
   expect(document.documentElement.lang).toBe('en');
   expect(screen.getByLabelText<HTMLInputElement>('Template name').value).toBe('Simple');
-  expect(screen.getByText('Available variables: {{title}}, {{url}}, {{sourceType}}, {{content}}, {{language}}')).toBeTruthy();
-  expect(screen.getByDisplayValue('draft-key')).toBeTruthy();
-  const output = screen.getByLabelText<HTMLSelectElement>('Default output language');
-  expect(output.value).toBe('繁體中文');
-  expect(Array.from(output.options, o => [o.value, o.textContent])).toEqual([
-    ['简体中文', 'Simplified Chinese'], ['跟随原文', 'Follow source language'], ['English', 'English'],
-    ['日本語', 'Japanese'], ['繁體中文', 'Traditional Chinese'],
-  ]);
+  expect(within(screen.getByRole('group', { name: 'Available variables' })).getAllByRole('button').map(b => b.textContent)).toEqual(variables);
   senderPage = '/options.html';
   change('System prompt', 'Unsaved prompt');
-  change('Interface language', 'zh-CN');
-  await screen.findByText('开始总结');
+  const models = await openSection('Model Profiles');
+  expect(models.getByDisplayValue('draft-key')).toBeTruthy();
+  await openSection('Appearance & Data Backup');
+  const output = screen.getByRole('combobox', { name: 'Default output language' });
+  expect(output.textContent).toBe('Traditional Chinese');
+  fireEvent.keyDown(output, { key: 'ArrowDown' });
+  const outputList = await screen.findByRole('listbox');
+  expect(within(outputList).getAllByRole('option').map(o => o.textContent)).toEqual([
+    'Simplified Chinese', 'Follow source language', 'English', 'Japanese', 'Traditional Chinese',
+  ]);
+  fireEvent.keyDown(outputList, { key: 'Escape' });
+  await choose('Interface language', '简体中文');
+  await screen.findByText('打开模型设置');
   await screen.findByText('模型设置');
   expect(document.documentElement.lang).toBe('zh-CN');
+  await openSection('提示词模板');
   expect(screen.getByLabelText<HTMLTextAreaElement>('系统提示词').value).toBe('Unsaved prompt');
+  await openSection('模型配置');
+  expect(screen.getByLabelText<HTMLInputElement>('API Key').value).toBe('draft-key');
   expect(await fakeBrowser.storage.local.get(['uiLanguage', 'outputLanguage'])).toEqual({
     uiLanguage: 'zh-CN', outputLanguage: '繁體中文',
   });
@@ -1589,6 +1954,7 @@ test.each([
 ])('%s 备份恢复错误按语言拼接原因', async (uiLanguage, label, message) => {
   await fakeBrowser.storage.local.set({ uiLanguage });
   render(<Options />);
+  await openSection(uiLanguage === 'en' ? 'Appearance & Data Backup' : '外观与数据备份');
   const picker = await screen.findByLabelText(label);
   vi.spyOn(fakeBrowser.storage.local, 'set').mockRejectedValueOnce(new Error('unavailable'));
   const data = { version: 1, summaries: [], messages: [], templates: [],
@@ -1599,16 +1965,18 @@ test.each([
 
 test('英文设置页验证、复制后缀、备份警告与跨语言导入结果', async () => {
   const options = render(<Options />);
-  await screen.findByLabelText('界面语言');
-  change('界面语言', 'en');
+  await openSection('外观与数据备份');
+  await choose('界面语言', 'English');
   await screen.findByText('Model settings');
   expect(document.title).toBe('Model settings · AI Web Summarizer');
+  await openSection('Model Profiles');
   change('Model ID', '   ');
   change('API Key', 'test-only');
   click('Save settings');
   expect((await screen.findByRole('alert')).textContent).toBe('Enter a Model ID.');
   click('Duplicate model');
-  await screen.findByRole('option', { name: 'OpenAI compatible Copy', selected: true });
+  await screen.findByRole('button', { name: /OpenAI compatible Copy/, pressed: true });
+  await openSection('Appearance & Data Backup');
   fireEvent.click(screen.getByLabelText('Include model profiles and API keys'));
   expect(screen.getByText(/plaintext API keys/)).toBeTruthy();
   expectEnglish(options.container);
@@ -1622,22 +1990,26 @@ test('英文设置页验证、复制后缀、备份警告与跨语言导入结�
   expect((await screen.findByRole('alert')).textContent).toBe('Could not import the backup. Check the JSON version, format and available storage.');
   upload('zh-CN');
   await screen.findByText(/导入完成/);
-  expect(screen.getByLabelText<HTMLSelectElement>('默认输出语言').value).toBe('日本語');
+  expect(screen.getByRole('combobox', { name: '默认输出语言' }).textContent).toBe('日语');
   expect(document.documentElement.lang).toBe('zh-CN');
+  const templates = await openSection('提示词模板');
+  expect(templates.getByLabelText<HTMLInputElement>('模板名称').value).toBe('深入');
+  const models = await openSection('模型配置');
+  expect(models.getByRole('button', { name: /默认模型/, pressed: true })).toBeTruthy();
 });
 
-test('英文侧边栏重开、运行时错误、历史空状态与页面限制提示', async () => {
+test('英文侧边栏重开、配置引导、历史空状态与页面限制提示', async () => {
   senderPage = '/sidepanel.html';
   await fakeBrowser.storage.local.set({ uiLanguage: 'en' });
   const panel = render(<Panel />);
-  fireEvent.click(await screen.findByText('Start summary'));
-  expect((await screen.findByRole('alert')).textContent).toContain('No API key');
+  await screen.findByText('This model needs an API key');
+  expect(screen.queryByRole('alert')).toBeNull();
   expect(document.title).toBe('AI Web Summarizer');
-  expect(panelMessages).toContainEqual(expect.objectContaining({ message: expect.stringContaining('No API key') }));
+  expect(panelMessages).toEqual([]);
   click('Switch to Simplified Chinese');
-  await screen.findByText(/尚未配置 API Key/);
+  await screen.findByText('当前模型需要 API Key');
   click('切换到英文 (English)');
-  await screen.findByText(/No API key/);
+  await screen.findByText('This model needs an API key');
   click('History');
   await screen.findByText('No history yet');
   expectEnglish(panel.container);
@@ -1667,6 +2039,9 @@ test('英文无字幕提示与切换语言同步，不重复提取视频', async
   expect(screen.getByText('Summarize title and description only')).toBeTruthy();
   expect(screen.getByText('Paste subtitles or a transcript')).toBeTruthy();
   expect(fakeBrowser.scripting.executeScript).toHaveBeenCalledOnce();
+  click('Reload subtitles');
+  await screen.findByText('No subtitles available.');
+  expect(fakeBrowser.scripting.executeScript).toHaveBeenCalledTimes(2);
   expect(fetch).not.toHaveBeenCalled();
 });
 
@@ -1698,6 +2073,7 @@ test('英文划词标题、历史记录、追问与 Markdown 导出，切换后�
   vi.mocked(fetch).mockImplementation(async () => new Response('data: {"choices":[{"delta":{"content":"Notes"}}],"usage":{"total_tokens":8}}'));
   const panel = render(<Panel />);
   await screen.findByLabelText('Follow-up question');
+  expectExportFooter('Copy Markdown', 'Token usage');
   expect(await listHistory()).toMatchObject([{ title: 'Selected text', domain: 'Selected text' }]);
   change('Follow-up question', 'Why?');
   click('Send');
@@ -1731,7 +2107,7 @@ test('英文缓存仅用于首次渲染，设置中的无效语言始终回退�
   await fakeBrowser.storage.local.set({ uiLanguage: 'fr' });
   render(<Panel />);
   expect(document.title).toBe('AI Web Summarizer');
-  await screen.findByText('开始总结');
+  await screen.findByText('打开模型设置');
   expect(document.title).toBe('AI 网页总结');
   expect(localStorage.getItem('edge-ai-ui-language')).toBe('zh-CN');
 });

@@ -20,7 +20,7 @@ const article = `<!doctype html><html lang="en"><title>${title}</title>
   and planners can identify which crossings still need additional shade.</p>
   </article></main></html>`;
 const secret = 'SENSITIVE_RAW_UPSTREAM_LEAK_TOKEN';
-const snippet = 'const sensors = 30;';
+const snippet = 'const sensors = 30; // Measurements collected at five-minute intervals';
 const fence = `\`\`\`js\n${snippet}\n\`\`\``;
 
 function mockServer() {
@@ -60,6 +60,7 @@ function mockServer() {
       // Prove that the first delta is rendered before the stream finishes.
       await finish.promise;
       send(fence);
+      send('\n\n| Location | Temperature | Time | Instrument | Sample |\n|---|---|---|---|---|\n| School | 27 | 12:00 | Sensor | 1 |');
     }
     res.end('data: [DONE]\n\n');
   });
@@ -68,13 +69,36 @@ function mockServer() {
 
 async function configure(page, origin, base) {
   await page.goto(`${origin}/options.html`);
-  const language = page.getByRole('combobox', { name: /界面语言|Interface language/ });
-  await language.selectOption('zh-CN');
+  const tabs = page.getByRole('tablist');
+  const section = name => page.getByRole('tab', { name }).click();
+  const checkWidth = async () => {
+    expect(await page.getByRole('tabpanel').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
+  await expect(tabs).toHaveAttribute('aria-orientation', 'vertical');
   await expect(page.getByRole('heading', { name: '模型设置' })).toBeVisible();
-  await language.selectOption('en');
+  await checkWidth();
+  await section('外观与数据备份');
+  const language = page.getByRole('combobox', { name: /界面语言|Interface language/ });
+  await expect(language).toHaveText('简体中文');
+  await language.click();
+  await page.getByRole('option', { name: 'English' }).click();
   await expect(page.getByRole('heading', { name: 'Model settings' })).toBeVisible();
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect(tabs).toHaveAttribute('aria-orientation', 'horizontal');
+  await page.getByRole('button', { name: 'Dark' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await checkWidth();
+  await page.getByRole('button', { name: 'Light' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  await page.getByRole('button', { name: 'System' }).click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'system');
+  await section('Prompt Templates');
   await expect(page.getByLabel('Template name')).toHaveValue('Simple');
-  await page.getByLabel('Provider preset').selectOption('Ollama');
+  await checkWidth();
+  await section('Model Profiles');
+  await page.getByRole('button', { name: 'Ollama (local)' }).click();
+  await checkWidth();
+  await page.setViewportSize({ width: 1280, height: 900 });
   const url = page.getByLabel('Base URL');
   await expect(url).toHaveValue('http://localhost:11434/v1');
   await expect(page.getByLabel('API Key', { exact: true })).toHaveValue('');
@@ -110,7 +134,15 @@ test('MV3: configure Ollama, stream an article summary and export it from histor
     const origin = `chrome-extension://${id}`;
     const panel = await context.newPage();
     await configure(panel, origin, base);
+    await panel.setViewportSize({ width: 360, height: 640 });
+    await panel.emulateMedia({ reducedMotion: 'reduce' });
     await panel.goto(`${origin}/sidepanel.html`);
+    const model = panel.getByRole('combobox', { name: 'Current model' });
+    const template = panel.getByRole('combobox', { name: 'Prompt template' });
+    await template.click();
+    await panel.getByRole('option', { name: 'In-Depth' }).click();
+    await expect(template).toHaveText('In-Depth');
+    expect((await template.boundingBox()).y).toBe((await model.boundingBox()).y);
 
     // Keep the article active for tabs.query; dispatch without activating the panel tab.
     const page = await context.newPage();
@@ -120,20 +152,46 @@ test('MV3: configure Ollama, stream an article summary and export it from histor
     const button = name => panel.getByRole('button', { name, exact: true });
     await button('Start summary').dispatchEvent('click');
     await expect(panel.getByRole('heading', { name: 'Heat survey' })).toBeVisible();
+    const summary = panel.getByRole('article', { name: 'Page summary' });
+    await expect(summary).toHaveAttribute('aria-busy', 'true');
+    expect(await summary.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0);
     finish();
     await expect(panel.locator('article pre code')).toHaveText(snippet);
     await expect(button('Download Markdown')).toBeVisible();
+    const composer = panel.getByRole('textbox', { name: 'Follow-up question' });
+    await expect(composer).toBeVisible();
+    for (const [width, colorScheme] of [[360, 'light'], [420, 'dark']]) {
+      await panel.setViewportSize({ width, height: 640 });
+      await panel.emulateMedia({ colorScheme });
+      await expect(panel.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      const main = panel.getByRole('main');
+      await expect(main).toBeVisible();
+      expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await panel.getByRole('table').evaluate(el => el.parentElement.scrollWidth > el.parentElement.clientWidth)).toBe(true);
+      expect((await composer.boundingBox()).height).toBeLessThanOrEqual(42);
+    }
     await button('History').dispatchEvent('click');
     await panel.bringToFront();
     await expect(button(title)).toBeVisible();
+    await expect(button(title)).toContainText(`Heat survey ${snippet}`);
+    await expect(button(title)).not.toContainText(/##|```/);
     await button('Video').click();
     await expect(panel.getByText('No matching entries')).toBeVisible();
     await expect(button(title)).toHaveCount(0);
     await button('Webpage').click();
     await button(title).click();
+    await composer.fill('First line\nSecond line\nThird line\nFourth line\nFifth line');
+    await expect.poll(() => composer.evaluate(el => el.clientHeight)).toBeGreaterThan(90);
+    expect(await composer.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    await composer.fill('What did the sensors measure?');
+    await composer.press('Enter');
+    await expect(button('Clear conversation')).toBeVisible();
+    await panel.getByRole('main').evaluate(el => { el.scrollTop = 0; });
+    await button('Scroll to bottom').click();
+    await expect.poll(() => panel.getByRole('main').evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
 
-    await panel.locator('article pre').hover();
-    await button('Copy code').click();
+    await panel.locator('article pre').first().hover();
+    await button('Copy code').first().click();
     await expect(button('Copied')).toBeVisible();
     const pending = panel.waitForEvent('download');
     await button('Download Markdown').click();

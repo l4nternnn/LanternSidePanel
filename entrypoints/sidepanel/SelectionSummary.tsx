@@ -1,5 +1,6 @@
-import { ArrowLeft, Globe, RotateCcw, Square } from 'lucide-react';
+import { ArrowLeft, Globe, RotateCcw, Sparkles, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Disclosure } from '../../src/components/ui';
 import { useLanguage } from '../../src/shared/useSettings';
 import { selectionLabel } from '../../src/shared/labels';
 import { useStream } from './useStream';
@@ -7,6 +8,7 @@ import type { ChatMessage, PendingSelection, PublicSettings, SummaryRecord } fro
 import { SummaryBody } from './SummaryBody';
 import { ExportActions } from './ExportActions';
 import { Conversation } from './Conversation';
+import { ModelSetup, needsKey } from './ModelSetup';
 
 export function SelectionSummary({ task, settings, onBack }: {
   task: PendingSelection; settings: PublicSettings; onBack: () => void;
@@ -17,8 +19,12 @@ export function SelectionSummary({ task, settings, onBack }: {
   const stream = useStream();
   const { text, thinking, usage, progress, chunkSummaries, error, warning, status } = stream;
   const started = useRef(false);
+  const missingKey = needsKey(settings.profile);
+  const [showSetup, setShowSetup] = useState(false);
+  useEffect(() => { setShowSetup(false); }, [settings.activeProfileId, missingKey]);
 
   function start() {
+    if (missingKey) return setShowSetup(true);
     setMessages([]);
     stream.start({
       type: 'selection', task, profileId: settings.activeProfileId, templateId: settings.activeTemplateId,
@@ -26,45 +32,48 @@ export function SelectionSummary({ task, settings, onBack }: {
   }
 
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || missingKey) return;
     started.current = true;
     start();
   }, []);
 
   const running = status === 'running';
+  const action = error ? 'retry' : status === 'stopped' ? 'regenerate' : 'start';
   return (
-    <section className="mt-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="badge">{tr('selection')}</span>
-        <button className="ghost px-2 text-xs" onClick={onBack}><ArrowLeft size={14} />{tr('backPage')}</button>
-      </div>
-      <h2 className="mt-2 line-clamp-2 text-base font-semibold">{selectionLabel(task.title, language)}</h2>
-      {/^https?:\/\//i.test(task.rawUrl) && (
-        <a className="accent mt-1 inline-flex max-w-full items-center gap-1.5 text-xs underline" href={task.rawUrl} target="_blank" rel="noreferrer">
-          <Globe size={13} className="shrink-0" /><span className="truncate">{task.rawUrl}</span>
-        </a>
-      )}
-      <details>
-        <summary>{tr('selectionText', task.text.length)}</summary>
-        <p className="muted max-h-48 overflow-auto whitespace-pre-wrap text-xs">{task.text}</p>
-      </details>
-      {running ? (
+    <>
+      <section className="page-card">
+        <div className="flex items-center justify-between gap-2">
+          <span className="badge">{tr('selection')}</span>
+          <button className="ghost px-2 text-xs" onClick={onBack}><ArrowLeft size={14} />{tr('backPage')}</button>
+        </div>
+        <h2 className="mt-1 line-clamp-2 text-sm font-semibold">{selectionLabel(task.title, language)}</h2>
+        {/^https?:\/\//i.test(task.rawUrl) && (
+          <a className="accent mt-1 inline-flex max-w-full items-center gap-1.5 text-xs underline" href={task.rawUrl} target="_blank" rel="noreferrer">
+            <Globe size={13} className="shrink-0" /><span className="truncate">{task.rawUrl}</span>
+          </a>
+        )}
+        <Disclosure label={tr('selectionText', task.text.length)}>
+          <p className="muted max-h-48 overflow-auto whitespace-pre-wrap text-xs">{task.text}</p>
+        </Disclosure>
+      </section>
+      {missingKey && !running && !text ? <ModelSetup /> : running ? (
         <button className="secondary w-full" onClick={stream.stop}>
           <Square size={14} fill="currentColor" />{tr('stop')}
         </button>
-      ) : (error || status === 'stopped') && (
+      ) : (status === 'idle' || status === 'stopped') && (
         <button className="primary w-full" onClick={start}>
-          <RotateCcw size={15} />{error ? tr('retry') : tr('regenerate')}
+          {action === 'start' ? <Sparkles size={15} /> : <RotateCcw size={15} />}{tr(action)}
         </button>
       )}
+      {missingKey && showSetup && text && <ModelSetup compact />}
       {error && <p role="alert">{error}</p>}
       {warning && <p role="alert">{warning}</p>}
-      {running && !text && <p className="muted mt-3" role="status">{progress || tr('summarizingSelection')}</p>}
       {status === 'stopped' && <p className="muted mt-3" role="status">{tr('stopped')}</p>}
-      {record && !running && <ExportActions record={record} messages={messages} />}
       <SummaryBody key={status} summaryMarkdown={text} thinkingText={thinking} usage={usage}
+        running={running} progress={progress || tr('summarizingSelection')}
+        actions={record && !running && <ExportActions record={record} messages={messages} />}
         chunkSummaries={status === 'done' ? chunkSummaries : undefined} />
-      {record && !running && <Conversation record={record} profileId={settings.activeProfileId} onMessages={setMessages} />}
-    </section>
+      {record && !running && <Conversation record={record} profile={settings.profile} onMessages={setMessages} />}
+    </>
   );
 }

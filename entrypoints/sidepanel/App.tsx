@@ -1,15 +1,16 @@
-import { ArrowLeft, FileText, Globe, History, Monitor, Moon, Settings, Sun } from 'lucide-react';
+import { ArrowLeft, FileText, History, Monitor, Moon, Settings, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { browser, type Browser } from 'wxt/browser';
+import { ActionTooltip, PillSelect } from '../../src/components/ui';
 import { Language, useSettings } from '../../src/shared/useSettings';
 import type { MessageKey } from '../../src/shared/i18n';
 import { profileName } from '../../src/shared/profiles';
 import { findPage } from '../../src/shared/history';
-import { videoTarget } from '../../src/shared/url';
 import type { PendingSelection, SelectionMessage, SummaryRecord, ThemeMode } from '../../src/shared/types';
 import { HistoryView } from './HistoryView';
+import { ReadingViewport } from './ReadingViewport';
 import { SelectionSummary } from './SelectionSummary';
-import { Summary } from './Summary';
+import { PageCard, Summary } from './Summary';
 
 const THEME_ORDER: ThemeMode[] = ['system', 'light', 'dark'];
 
@@ -96,74 +97,71 @@ export default function Panel() {
   }
 
   const url = tab?.url ?? '';
-  const video = url && /^https?:\/\//i.test(url) ? videoTarget(new URL(url)) : undefined;
+  const title = tab?.title || cached?.title || tr('currentPage');
+  const historyLabel = history ? tr('backPage') : tr('history');
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'light' ? Sun : Monitor;
   if (!settings && !error) return null;
   const themeTitle = tr('currentTheme', tr(theme));
   return (
-    <Language value={language}><main className="panel-shell mx-auto max-w-2xl px-3 pb-6">
-      <header className="panel-header flex items-center gap-1 py-2.5">
-        <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
-          <FileText size={17} className="accent shrink-0" /><span className="truncate">{tr('panelTitle')}</span>
-        </h1>
-        <button className="accent ml-auto shrink-0 px-1.5 text-xs" title={tr('switchLanguage')} aria-label={tr('switchLanguage')}
-          onClick={() => void sync({ type: 'set-ui-language', language: language === 'en' ? 'zh-CN' : 'en' })}>
-          {language === 'en' ? 'ZH' : 'EN'}
-        </button>
-        <button className="accent shrink-0 px-1.5 text-xs" title={history ? tr('backPage') : tr('history')}
-          aria-label={history ? tr('backPage') : tr('history')} onClick={() => {
-          setSelection(undefined);
-          if (history) setTab(undefined);
-          setHistory(!history);
-        }}>
-          {history ? <ArrowLeft size={15} /> : <History size={15} />}
-          <span className="max-[380px]:hidden">{history ? tr('backPage') : tr('history')}</span>
-        </button>
-        <button className="icon shrink-0" title={themeTitle} aria-label={themeTitle}
-          onClick={cycleTheme}><ThemeIcon size={16} /></button>
-        <button className="icon shrink-0" title={tr('openSettings')} aria-label={tr('openSettings')} onClick={() => void browser.runtime.openOptionsPage()}>
-          <Settings size={16} />
-        </button>
+    <Language value={language}><div className="panel-shell mx-auto max-w-2xl">
+      <header className="panel-header">
+        <div className="flex items-center gap-1">
+          <h1 className="flex min-w-0 items-center gap-1.5 text-sm font-semibold">
+            <FileText size={17} className="accent shrink-0" /><span className="truncate">{tr('panelTitle')}</span>
+          </h1>
+          <ActionTooltip label={tr('switchLanguage')}>
+            <button className="icon ml-auto text-xs font-semibold" aria-label={tr('switchLanguage')}
+              onClick={() => void sync({ type: 'set-ui-language', language: language === 'en' ? 'zh-CN' : 'en' })}>
+              {language === 'en' ? 'ZH' : 'EN'}
+            </button>
+          </ActionTooltip>
+          <ActionTooltip label={historyLabel}>
+            <button className="icon" aria-label={historyLabel} onClick={() => {
+              setSelection(undefined);
+              if (history) setTab(undefined);
+              setHistory(!history);
+            }}>
+              {history ? <ArrowLeft size={17} /> : <History size={17} />}
+            </button>
+          </ActionTooltip>
+          <ActionTooltip label={themeTitle}>
+            <button className="icon" aria-label={themeTitle} onClick={cycleTheme}><ThemeIcon size={16} /></button>
+          </ActionTooltip>
+          <ActionTooltip label={tr('openSettings')}>
+            <button className="icon" aria-label={tr('openSettings')} onClick={() => void browser.runtime.openOptionsPage()}>
+              <Settings size={16} />
+            </button>
+          </ActionTooltip>
+        </div>
+        {settings && <div className="mt-1.5 grid grid-cols-2 gap-2">
+          <PillSelect aria-label={tr('currentModel')} value={settings.activeProfileId}
+            options={settings.profiles.map(p => ({ value: p.id, label: profileName(p.name, language) }))}
+            onValueChange={id => {
+              const profile = settings.profiles.find(p => p.id === id);
+              if (!profile) return;
+              setSettings({ ...settings, activeProfileId: id, profile });
+              void sync({ type: 'activate-profile', id });
+            }} />
+          <PillSelect aria-label={tr('currentTemplate')} value={settings.activeTemplateId}
+            options={settings.templates.map(t => ({ value: t.id, label: t.name }))}
+            onValueChange={id => {
+              setSettings({ ...settings, activeTemplateId: id });
+              void sync({ type: 'activate-template', id });
+            }} />
+        </div>}
       </header>
-      {error && <p role="alert">{error}</p>}
-      {settings && <div className="mt-2.5 grid grid-cols-2 gap-2">
-        <label className="min-w-0 text-xs">{tr('currentModel')}
-          <select value={settings.activeProfileId} onChange={e => {
-            const id = e.target.value;
-            setSettings({ ...settings, activeProfileId: id });
-            void sync({ type: 'activate-profile', id });
-          }}>
-            {settings.profiles.map(p => <option key={p.id} value={p.id}>{profileName(p.name, language)}</option>)}
-          </select>
-        </label>
-        <label className="min-w-0 text-xs">{tr('currentTemplate')}
-          <select value={settings.activeTemplateId} onChange={e => {
-            const id = e.target.value;
-            setSettings({ ...settings, activeTemplateId: id });
-            void sync({ type: 'activate-template', id });
-          }}>
-            {settings.templates.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </label>
-      </div>}
-      {history ? settings && <HistoryView tab={tab} profileId={settings.activeProfileId} />
-        : selection ? settings && <SelectionSummary key={selection.id} task={selection} settings={settings}
-          onBack={() => setSelection(undefined)} /> : <>
-      {cacheError && <p role="alert">{tr(cacheError)}</p>}
-      {tab && (
-        <section className="page-card my-3">
-          <p className="accent text-xs font-medium">{video?.sourceType === 'youtube' ? tr('youtube') : video ? tr('bilibili') : tr('webpage')}</p>
-          <h2 className="mt-0.5 line-clamp-3 text-sm font-semibold">{tab.title || cached?.title || tr('currentPage')}</h2>
-          <div className="muted mt-1 flex items-center gap-1.5 text-xs">
-            <Globe size={13} className="shrink-0" /><span className="truncate" title={url}>{url}</span>
-          </div>
-        </section>
-      )}
-      {tab === undefined ? <p className="muted mt-3" role="status">{tr('readingTab')}</p>
-        : tab?.id != null && /^https?:\/\//i.test(url)
-          ? settings && <Summary key={`${tab.id}:${url}`} tabId={tab.id} url={url} settings={settings} cached={cached} onSaved={setCached} />
-          : <p role="alert">{tr('restricted')}</p>}
-      </>}
-    </main></Language>
+      <ReadingViewport key={history ? 'history' : selection?.id ?? `${tab?.id}:${url}`}>
+        {error && <p role="alert">{error}</p>}
+        {history ? settings && <HistoryView tab={tab} profile={settings.profile} />
+          : selection ? settings && <SelectionSummary task={selection} settings={settings}
+            onBack={() => setSelection(undefined)} /> : <>
+            {cacheError && <p role="alert">{tr(cacheError)}</p>}
+            {tab === undefined ? <p className="muted mt-3" role="status">{tr('readingTab')}</p>
+              : tab?.id != null && /^https?:\/\//i.test(url)
+                ? settings && <Summary title={title} tabId={tab.id} url={url} settings={settings} cached={cached} onSaved={setCached} />
+                : <>{tab && <PageCard title={title} url={url} />}<p role="alert">{tr('restricted')}</p></>}
+          </>}
+      </ReadingViewport>
+    </div></Language>
   );
 }

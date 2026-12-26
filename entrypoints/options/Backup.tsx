@@ -63,14 +63,14 @@ export default function BackupSection({ mutate, restored }: { mutate: Mutate; re
     }
   }
 
-  return <section className="mt-8 border-t border-[var(--border)] pt-6">
-    <h2 className="flex items-center gap-3 text-lg font-semibold">
-      <Database size={20} className="accent" />{tr('backup')}
-    </h2>
+  return <section className="backup-card">
+    <h3 className="flex items-center gap-2">
+      <Database size={17} className="accent" />{tr('backup')}<span className="badge neutral ml-auto">{tr('backupFormat')}</span>
+    </h3>
     <fieldset disabled={busy} className="mt-4 grid gap-3">
       <label><input type="checkbox" checked={includeKeys} onChange={e => setIncludeKeys(e.target.checked)} />
         {tr('includeKeys')}</label>
-      {includeKeys && <p className="notice text-sm">{tr('backupWarning')}</p>}
+      {includeKeys && <p className="notice text-sm" role="status">{tr('backupWarning')}</p>}
       <div className="flex flex-wrap gap-2">
         <button className="primary" onClick={() => void download()}><Download size={16} />{tr('exportBackup')}</button>
         <button className="ghost" onClick={() => picker.current?.click()}><Upload size={16} />{tr('importBackup')}</button>

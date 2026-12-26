@@ -1,5 +1,6 @@
-import { RotateCcw, Sparkles, Square } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Captions, CaptionsOff, Globe, RefreshCw, RotateCcw, Sparkles, Square } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ActionTooltip, ConfirmDialog, Disclosure, PillSelect } from '../../src/components/ui';
 import { send } from '../../src/shared/client';
 import { useLanguage } from '../../src/shared/useSettings';
 import type { MessageKey } from '../../src/shared/i18n';
@@ -11,13 +12,34 @@ import type { ChatMessage, ExtractedContent, PublicSettings, SummaryRecord } fro
 import { SummaryBody } from './SummaryBody';
 import { ExportActions } from './ExportActions';
 import { Conversation } from './Conversation';
+import { ModelSetup, needsKey } from './ModelSetup';
 
-export function Summary({ tabId, url, settings, cached, onSaved }: {
+export function PageCard({ title, url, children }: { title: string; url: string; children?: ReactNode }) {
+  const { tr } = useLanguage();
+  const parsed = URL.parse(url);
+  const video = parsed && videoTarget(parsed);
+  return <section className="page-card" aria-label={tr('currentPage')}>
+    <div className="muted flex items-center gap-1.5 text-xs">
+      <Globe size={13} className="shrink-0" />
+      <span className="accent shrink-0">{tr(video?.sourceType ?? 'webpage')}</span>
+      <span className="truncate" title={url}>{url}</span>
+    </div>
+    <h2 className="mt-1 line-clamp-2 text-sm font-semibold" title={title}>{title}</h2>
+    {children}
+  </section>;
+}
+
+export function Summary({ title, tabId, url, settings, cached, onSaved }: {
+  title: string;
   tabId: number; url: string; settings: PublicSettings; cached?: SummaryRecord; onSaved: (record: SummaryRecord) => void;
 }) {
   const { language, tr } = useLanguage();
-  const editor = useRef<HTMLDetailsElement>(null);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
   const video = videoTarget(new URL(url));
+  const missingKey = needsKey(settings.profile);
+  const [showSetup, setShowSetup] = useState(false);
   const [record, setRecord] = useState(cached);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatting, setChatting] = useState(false);
@@ -31,13 +53,15 @@ export function Summary({ tabId, url, settings, cached, onSaved }: {
     extractionMethod: cached.activeTrackInfo ? 'subtitle' : 'manual', activeTrackId: cached.activeTrackInfo?.id,
   }));
   const tracks = source?.tracks ?? cached?.trackOptions ?? (cached?.activeTrackInfo ? [cached.activeTrackInfo] : []);
-  const [loading, setLoading] = useState(Boolean(video && !cached));
+  const [loading, setLoading] = useState(false);
   const [previewError, setPreviewError] = useState<MessageKey | ''>('');
   const [resultTrack, setResultTrack] = useState(cached?.activeTrackInfo);
 
+  const autoPreview = !!video && !missingKey && !source && !loading && !previewError;
   useEffect(() => {
-    if (video && !cached) void preview();
-  }, []);
+    if (autoPreview) void preview();
+  }, [autoPreview]);
+  useEffect(() => { setShowSetup(false); }, [settings.activeProfileId, missingKey]);
 
   async function preview(trackId?: string) {
     setLoading(true);
@@ -54,6 +78,7 @@ export function Summary({ tabId, url, settings, cached, onSaved }: {
   }
 
   async function requestStart(input = source) {
+    if (missingKey) return setShowSetup(true);
     if (record) {
       setChecking(true);
       try {
@@ -69,6 +94,7 @@ export function Summary({ tabId, url, settings, cached, onSaved }: {
 
   function start(input = source) {
     setConfirmation(undefined);
+    if (missingKey) return setShowSetup(true);
     setChatMessages([]);
     stream.start({
       type: 'start', tabId, url, source: input, trackOptions: input?.tracks ? undefined : tracks,
@@ -83,27 +109,62 @@ export function Summary({ tabId, url, settings, cached, onSaved }: {
   }
 
   const running = status === 'running';
+  if (missingKey && !record && !running && !text) return <>
+    <PageCard title={title} url={url} />
+    <ModelSetup />
+  </>;
   const locked = running || chatting || checking || !!confirmation;
   const previous = record && (error || status === 'stopped') ? record : undefined;
   const displayedTrack = previous ? previous.activeTrackInfo : !running && text ? resultTrack : undefined;
+  const regenerate = !running && !error && !!(text || record);
+  const disabled = locked || loading || (video ? !source || !!source.subtitleNotice : source && !source.text.trim());
+  const fallback = source?.subtitleNotice && !loading;
+  const action = <button ref={actionRef} className={regenerate ? 'ghost' : 'primary w-full'} disabled={disabled}
+    onClick={() => void requestStart()}>
+    {regenerate || error ? <RotateCcw size={regenerate ? 13 : 16} /> : <Sparkles size={16} />}
+    {tr(error ? 'retry' : regenerate ? 'regenerate' : 'start')}
+  </button>;
   return (
     <>
-      <div className="muted flex items-center gap-2 text-xs">
-        {loading && video ? <span>{tr('readingSubtitles')}</span>
-          : status === 'cached' ? <span className="accent">{tr('cached')}</span>
-          : status === 'idle' && !error ? <span>{tr('idle')}</span> : null}
-        {video && <button className="ghost ml-auto px-1.5 text-xs" title={tr('reloadSubtitles')} disabled={loading || locked}
-          onClick={() => void preview()}><RotateCcw size={13} />{tr('reloadSubtitles')}</button>}
-      </div>
-      {video && tracks.length > 0 && <label className="mt-2 text-xs">{tr('track')}
-        <select aria-label={tr('track')} disabled={loading || locked || (tracks.length === 1 && !!source?.activeTrackId)}
-          value={source?.activeTrackId ?? ''} onChange={e => void preview(e.target.value)}>
-          {!source?.activeTrackId && <option disabled value="">{tr('selectTrack')}</option>}
-          {tracks.map(t => <option key={t.id} value={t.id}>{trackLabel(t, language)}</option>)}
-        </select>
-      </label>}
-      {source?.subtitleNotice && !loading && <div className="mt-2 grid gap-1.5">
-        <p className="notice text-sm">{source.subtitleNoticeKey ? tr(source.subtitleNoticeKey) : source.subtitleNotice}</p>
+      <PageCard title={title} url={url}>
+        {video && <div className="video-strip">
+          <Captions size={16} />
+          {tracks.length ? <PillSelect aria-label={tr('track')} placeholder={tr('selectTrack')}
+            disabled={loading || locked || (tracks.length === 1 && !!source?.activeTrackId)}
+            value={source?.activeTrackId ?? ''} onValueChange={id => void preview(id)}
+            options={tracks.map(t => ({ value: t.id, label: trackLabel(t, language) }))} />
+            : <span>{tr('track')}</span>}
+          <ActionTooltip label={tr('reloadSubtitles')}>
+            <button className="icon" aria-label={tr('reloadSubtitles')} disabled={loading || locked}
+              onClick={() => void preview()}><RefreshCw size={15} /></button>
+          </ActionTooltip>
+        </div>}
+        {loading && video && <p className="muted text-xs" role="status">{tr('readingSubtitles')}</p>}
+        <div className="page-actions">
+          <Disclosure label={tr('editSource')} open={editing} onOpenChange={open => {
+            setEditing(open);
+            if (open && !source && !loading) void preview();
+          }}>
+            {!video && loading && <p role="status">{tr('extracting')}</p>}
+            {source && <>
+              <textarea ref={editor} aria-label={tr('sourceText')} rows={7} value={source.text} readOnly={locked || loading}
+                onChange={e => setSource({
+                  ...source, subtitleNotice: undefined, subtitleNoticeKey: undefined, text: e.target.value, charCount: e.target.value.length,
+                  extractionMethod: source.extractionMethod === 'subtitle' ? 'subtitle' : 'manual',
+                })} />
+              <p className="muted mt-1 text-right text-xs">{tr('chars', source.charCount)}</p>
+            </>}
+          </Disclosure>
+          {regenerate && action}
+        </div>
+      </PageCard>
+      {missingKey && showSetup && !record && <ModelSetup compact />}
+      {fallback && source && <section className="subtitle-notice">
+        <h3 className="notice flex items-center gap-2 font-semibold">
+          <CaptionsOff size={18} className="shrink-0" />
+          {source.subtitleNoticeKey ? tr(source.subtitleNoticeKey) : source.subtitleNotice}
+        </h3>
+        <p className="muted text-sm">{tr('subtitleFallback')}</p>
         <button className="primary" disabled={locked} onClick={() => {
           const text = [source.title, source.description].filter(Boolean).join('\n\n');
           const metadata: ExtractedContent = {
@@ -114,51 +175,32 @@ export function Summary({ tabId, url, settings, cached, onSaved }: {
         }}>{tr('metadata')}</button>
         <button className="ghost" disabled={locked} onClick={() => {
           setSource({ ...source, subtitleNotice: undefined, subtitleNoticeKey: undefined, extractionMethod: 'manual', text: '', charCount: 0 });
-          editor.current!.open = true;
-          editor.current!.querySelector('textarea')?.focus();
+          setEditing(true);
+          requestAnimationFrame(() => editor.current?.focus());
         }}>{tr('manual')}</button>
-      </div>}
+      </section>}
       {previewError && <p role="alert">{tr(previewError)}</p>}
-      <details ref={editor} onToggle={e => { if (e.currentTarget.open && !source && !loading) void preview(); }}>
-        <summary>{tr('editSource')}</summary>
-        {!video && loading && <p role="status">{tr('extracting')}</p>}
-        {source && <>
-          <textarea aria-label={tr('sourceText')} rows={9} value={source.text} readOnly={locked || loading}
-            onChange={e => setSource({
-              ...source, subtitleNotice: undefined, subtitleNoticeKey: undefined, text: e.target.value, charCount: e.target.value.length,
-              extractionMethod: source.extractionMethod === 'subtitle' ? 'subtitle' : 'manual',
-            })} />
-          <p className="muted mt-1 text-right text-xs">{tr('chars', source.charCount)}</p>
-        </>}
-      </details>
-      {confirmation ? <div className="confirmation">
-        <p>{tr('confirmQuestion')}</p>
-        <div className="flex flex-wrap justify-end gap-2">
-          <button className="ghost" onClick={() => setConfirmation(undefined)}>{tr('cancel')}</button>
-          <button className="secondary" disabled={chatting} onClick={() => start(confirmation.input)}>{tr('confirmSummary')}</button>
-        </div>
-      </div> : running ? (
+      {running ? (
         <button className="secondary w-full" onClick={stream.stop}>
           <Square size={14} fill="currentColor" />{tr('stop')}
         </button>
-      ) : (
-        <button className="primary w-full" disabled={locked || loading || (video ? !source || !!source.subtitleNotice : source && !source.text.trim())}
-          onClick={() => void requestStart()}>
-          {text ? <RotateCcw size={16} /> : <Sparkles size={16} />}
-          {error ? tr('retry') : text || record ? tr('regenerate') : tr('start')}
-        </button>
-      )}
+      ) : !regenerate && !fallback && action}
+      {record && <ConfirmDialog open={!!confirmation} onOpenChange={open => { if (!open) setConfirmation(undefined); }}
+        onCloseAutoFocus={() => actionRef.current?.focus()}
+        title={tr('regenerateTitle')} description={tr('regenerateDescription')}
+        cancelLabel={tr('cancel')} confirmLabel={tr('confirmSummary')} onConfirm={() => start(confirmation?.input)} />}
+      {status === 'cached' && <span className="badge">{tr('cached')}</span>}
       {error && <p role="alert">{error}</p>}
       {warning && <p role="alert">{warning}</p>}
       {displayedTrack && displayedTrack.id !== source?.activeTrackId &&
         <p className="muted mt-3 text-xs">{tr('summaryTrack', trackLabel(displayedTrack, language))}</p>}
-      {running && !text && <p className="muted mt-4" role="status">{progress || tr('summarizing')}</p>}
       {status === 'stopped' && <p className="muted mt-4" role="status">{tr('stopped')}</p>}
-      {record && !running && <ExportActions record={record} messages={chatMessages} />}
       <SummaryBody key={status} summaryMarkdown={text} thinkingText={thinking} usage={usage}
+        running={running} progress={progress}
+        actions={record && !running && <ExportActions record={record} messages={chatMessages} />}
         target={video ? { tabId, url } : undefined}
         chunkSummaries={status === 'done' || status === 'cached' ? chunkSummaries : undefined} {...previous} />
-      {record && !running && <Conversation record={record} profileId={settings.activeProfileId}
+      {record && !running && <Conversation record={record} profile={settings.profile} setupRequested={showSetup}
         target={video ? { tabId, url } : undefined} onBusy={setChatting} onMessages={setChatMessages} />}
     </>
   );

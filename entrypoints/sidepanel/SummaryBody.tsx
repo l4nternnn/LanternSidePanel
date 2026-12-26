@@ -1,13 +1,17 @@
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Play } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Markdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Disclosure, SummarySkeleton } from '../../src/components/ui';
 import { seekVideo } from '../../src/shared/client';
 import { useLanguage } from '../../src/shared/useSettings';
 import type { SeekRequest, SummaryRecord } from '../../src/shared/types';
 
 export type Body = Pick<SummaryRecord, 'summaryMarkdown' | 'thinkingText' | 'usage' | 'chunkSummaries'> & {
   target?: Pick<SeekRequest, 'tabId' | 'url'>;
+  running?: boolean;
+  progress?: string;
+  actions?: ReactNode;
 };
 
 // Transform parsed text nodes only. Code and link subtrees remain untouched.
@@ -27,8 +31,11 @@ function timestamps() {
   return visit;
 }
 
-function CodeBlock({ children }: { children?: ReactNode }) {
+function CodeBlock({ children, node }: ExtraProps & { children?: ReactNode }) {
   const { tr } = useLanguage();
+  const code = node?.children[0];
+  const classes = code?.type === 'element' ? code.properties.className : undefined;
+  const language = Array.isArray(classes) && classes.find(name => typeof name === 'string' && name.startsWith('language-'));
   const block = useRef<HTMLPreElement>(null);
   const [status, setStatus] = useState<'copyCode' | 'copied' | 'copyFailed'>('copyCode');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -46,14 +53,18 @@ function CodeBlock({ children }: { children?: ReactNode }) {
     timer.current = setTimeout(() => setStatus('copyCode'), 2000);
   }
   return <div className="code-block">
-    <button type="button" className="ghost" onClick={() => void copy()} title={tr(status)} aria-live="polite">
-      {status === 'copied' ? <Check size={14} /> : <Copy size={14} />}{tr(status)}
-    </button>
+    <div className="code-header">
+      <span className="code-language">{language ? String(language).slice('language-'.length) : tr('codeLanguageFallback')}</span>
+      <button type="button" className="ghost" data-copied={status === 'copied'} onClick={() => void copy()}
+        title={tr(status)} aria-live="polite">
+        {status === 'copied' ? <Check size={14} /> : <Copy size={14} />}{tr(status)}
+      </button>
+    </div>
     <pre ref={block}>{children}</pre>
   </div>;
 }
 
-export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummaries, target }: Body) {
+export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummaries, target, running, progress, actions }: Body) {
   const { tr } = useLanguage();
   const [failed, setFailed] = useState(false);
   async function seek(seconds: number) {
@@ -62,35 +73,48 @@ export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummari
     setFailed(!ok);
   }
   return <>
-    {thinkingText && <details>
-      <summary>{tr('reasoning')}</summary>
-      <p className="muted max-h-64 overflow-auto whitespace-pre-wrap">{thinkingText}</p>
-    </details>}
-    {summaryMarkdown && <article className="markdown" aria-label={tr('summary')}>
+    {thinkingText && <Disclosure label={<>
+      {tr('reasoning')}
+      {running && !summaryMarkdown && <span className="badge pulse" aria-hidden="true">{tr('thinkingLive')}</span>}
+    </>}>
+      <p className="muted max-h-64 overflow-auto whitespace-pre-wrap text-sm">{thinkingText}</p>
+    </Disclosure>}
+    {running && !summaryMarkdown && <>
+      <p className="muted mt-3 text-sm" role="status">{progress || tr('summarizing')}</p>
+      <SummarySkeleton />
+    </>}
+    {summaryMarkdown && <article className="markdown" aria-label={tr('summary')} aria-busy={!!running}>
       <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={target ? [timestamps] : []} skipHtml disallowedElements={['img']}
         components={{
           pre: CodeBlock,
+          table: ({ children }) => <div className="table-wrapper"><table>{children}</table></div>,
           a: ({ href, children }) => href && /^(https?:|mailto:)/i.test(href)
             ? <a href={href} target="_blank" rel="noreferrer">{children}</a>
             : <span>{children}</span>,
-          button: ({ children, value }) => <button className="timestamp" onClick={() => void seek(Number(value))}>{children}</button>,
+          button: ({ children, value }) => <button className="timestamp" title={tr('playAt', String(children))}
+            onClick={() => void seek(Number(value))}>
+            <Play size={10} fill="currentColor" aria-hidden="true" />{children}
+          </button>,
         }}>
         {summaryMarkdown}
       </Markdown>
+      {running && <span className="stream-dot pulse" aria-hidden="true" />}
     </article>}
     {failed && <p role="alert">{tr('missingPlayer')}</p>}
-    {usage && <footer aria-label={tr('usage')} className="muted mt-3 flex flex-wrap gap-x-3 text-xs">
-      <strong>Token</strong>
-      {usage.inputTokens != null && <span>{tr('input', usage.inputTokens)}</span>}
-      {usage.outputTokens != null && <span>{tr('output', usage.outputTokens)}</span>}
-      {usage.thinkingTokens != null && <span>{tr('thinking', usage.thinkingTokens)}</span>}
-      {usage.totalTokens != null && <span>{tr('total', usage.totalTokens)}</span>}
-    </footer>}
-    {!!chunkSummaries?.length && <details>
-      <summary>{tr('chunks', chunkSummaries.length)}</summary>
+    {!!chunkSummaries?.length && <Disclosure label={tr('chunks', chunkSummaries.length)}>
       <ol className="muted list-decimal space-y-2 pl-5">
         {chunkSummaries.map((summary, i) => <li className="whitespace-pre-wrap" key={i}>{summary}</li>)}
       </ol>
-    </details>}
+    </Disclosure>}
+    {(usage || actions) && <footer className="summary-footer">
+      {usage && <div role="group" aria-label={tr('usage')} className="muted flex flex-wrap gap-x-2 text-xs">
+        <strong aria-hidden="true">{tr('usage')}</strong>
+        {usage.inputTokens != null && <span>{tr('input', usage.inputTokens)}</span>}
+        {usage.outputTokens != null && <span>{tr('output', usage.outputTokens)}</span>}
+        {usage.thinkingTokens != null && <span>{tr('thinking', usage.thinkingTokens)}</span>}
+        {usage.totalTokens != null && <span>{tr('total', usage.totalTokens)}</span>}
+      </div>}
+      {actions}
+    </footer>}
   </>;
 }

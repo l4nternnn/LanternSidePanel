@@ -1,5 +1,6 @@
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, MessagesSquare } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { ActionTooltip } from '../../src/components/ui';
 import { formatSummaryMarkdown, markdownFilename } from '../../src/shared/markdown';
 import { downloadBlob } from '../../src/shared/download';
 import { useLanguage } from '../../src/shared/useSettings';
@@ -34,14 +35,19 @@ export function ExportActions({ record, messages }: { record: SummaryRecord; mes
       {(['summary', 'full'] as const).map(mode => {
         const full = mode === 'full';
         if (full && !messages?.length) return null;
-        const label = tr(full ? 'downloadFull' : 'downloadMarkdown');
-        return <div key={mode} className="flex min-w-0 items-center gap-1">
-          <button type="button" className="ghost" onClick={() => void exportText(mode)}>
-            {copied === mode ? <Check size={14} /> : <Copy size={14} />}
-            {copied === mode ? tr(full ? 'copiedFull' : 'copied') : tr(full ? 'copyFull' : 'copyMarkdown')}
-          </button>
-          <button type="button" className="icon shrink-0" title={label} aria-label={label}
-            onClick={() => void exportText(mode, true)}><Download size={16} /></button>
+        const download = tr(full ? 'downloadFull' : 'downloadMarkdown');
+        const copy = copied === mode ? tr(full ? 'copiedFull' : 'copied') : tr(full ? 'copyFull' : 'copyMarkdown');
+        const Icon = copied === mode ? Check : full ? MessagesSquare : Copy;
+        return <div key={mode} className="flex">
+          <ActionTooltip label={copy}>
+            <button type="button" className="icon" data-copied={copied === mode} onClick={() => void exportText(mode)}>
+              <Icon size={16} /><span className="sr-only" aria-live="polite">{copy}</span>
+            </button>
+          </ActionTooltip>
+          <ActionTooltip label={download}>
+            <button type="button" className="icon" aria-label={download}
+              onClick={() => void exportText(mode, true)}><Download size={16} /></button>
+          </ActionTooltip>
         </div>;
       })}
     </div>

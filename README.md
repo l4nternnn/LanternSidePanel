@@ -9,7 +9,7 @@
 
 Summarize articles, selected text and video subtitles in the browser side panel. Ask follow-up questions without leaving the page. Bring your own API key (BYOK): settings and history stay on your device, and the extension calls your chosen model endpoint directly.
 
-> **Interface language:** Simplified Chinese is the default, even in an English browser. Click **EN** in the side panel header or choose **English** under **界面语言** in Options. Use **ZH** to switch back. Open panels, Options and the selection menu update immediately. This does not change the summary output language.
+> **Interface language:** Simplified Chinese is the default, even in an English browser. Click **EN** in the side panel header or choose **English** under **外观与数据备份 → 界面语言** in Options. Use **ZH** to switch back. Open panels, Options and the selection menu update immediately. This does not change the summary output language.
 >
 > **Availability:** Install through **Developer mode → Load unpacked**. The extension is not yet listed on Microsoft Edge Add-ons or the Chrome Web Store.
 
@@ -43,9 +43,9 @@ Only the build for your browser is required.
 ## First Summary
 
 1. Click the toolbar icon or use the suggested shortcut `Alt+S` to open the panel. Click **EN**, then the gear (**Open settings**) to open Options.
-2. Choose one of seven **Provider presets**: OpenAI, DeepSeek, OpenRouter, SiliconFlow, Anthropic, Gemini or Ollama (local). Check the Base URL and Model ID, then enter your key if required. **Test Connection** sends a small request using the unsaved draft and shows latency in ms without saving changes.
+2. In **Model Profiles**, click a provider preset: OpenAI, DeepSeek, OpenRouter, SiliconFlow, Anthropic, Gemini or Ollama (local). Check the Base URL and Model ID, then enter your key if required. **Test Connection** sends a small request using the unsaved draft and shows latency in ms without saving changes.
 3. Click **Save settings**. For a new profile, click **Set as default** or select it under **Current model** in the panel. For English summaries, also set **Default output language** to **English**.
-4. Visit a regular HTTP(S) page. Choose a prompt, optionally expand **View or edit source**, then click **Start summary**. Browser internal pages and other restricted pages cannot be extracted.
+4. Visit a regular HTTP(S) page. If a required key is missing, choose **Open model settings** or switch models in the top row. Saved summaries remain readable. Changing the prompt template does not start generation. Optionally expand **View or edit source**, then click **Start summary**. Browser internal pages and other restricted pages cannot be extracted.
 
 | Streaming protocol | Default Base URL | Prefilled Model ID |
 | --- | --- | --- |
@@ -68,10 +68,10 @@ Connection tests, summaries and chat show localized hints for allowlisted HTTP o
 - **Video notes.** Switch tracks on YouTube watch pages (`json3`) and Bilibili videos (current part of multi-part videos, WBI requests). Click `[MM:SS]` or `[HH:MM:SS]` in a summary or answer to seek in the matching active video. Without subtitles, summarize just the title and available description, or paste a transcript. No audio transcription is performed.
 - **Adaptive summaries.** Simple (default) focuses on core takeaways. In-Depth keeps details, caveats and differing viewpoints. Both adapt Markdown to the source, from tutorials to discussions. Selected text gets a response proportional to its length. Video Timeline keeps its timestamp format.
 - **Prompts and language.** Unedited presets switch names and prompts with the interface. **Restore built-in defaults** resets all three in the current language and preserves custom templates. Output options are Simplified Chinese (default), the source language, English, Japanese and Traditional Chinese.
-- **Template variables.** Use `{{title}}`, `{{url}}`, `{{sourceType}}` (in the interface language), `{{content}}` and `{{language}}`. Simple and In-Depth send the HTTP(S) origin and path via `{{url}}`, excluding credentials, query and fragment. If neither prompt includes `{{content}}`, the source is appended automatically.
-- **Chat with Page.** Ask about a saved summary and its source. Use `Enter` to send and `Shift+Enter` for a newline. Switch models between turns or clear the chat without losing the summary. Successfully replacing a page summary clears its previous chat after confirmation.
+- **Template variables.** In **Prompt Templates**, click `{{title}}`, `{{url}}`, `{{sourceType}}` (in the interface language), `{{content}}` or `{{language}}` to insert it at the cursor or replace selected text. Simple and In-Depth send the HTTP(S) origin and path via `{{url}}`, excluding credentials, query and fragment. If neither prompt includes `{{content}}`, the source is appended automatically.
+- **Chat with Page.** Ask about a saved summary and its source. Use `Enter` to send and `Shift+Enter` for a newline. Scroll up to pause automatic scrolling and use the down arrow to resume. Switch models between turns or clear the chat without losing the summary. Successfully replacing a page summary clears its previous chat after confirmation.
 - **Local history.** Combine title, domain or summary search with a source filter (All, Webpage, Video or Selection). IndexedDB caches page summaries by normalized URL, ignoring common tracking parameters while distinguishing Bilibili parts. Reopening a cached page does not call the model.
-- **Markdown downloads.** Download the summary alone or with the conversation in one click as `<sanitized-title>-YYYYMMDD.md`. Hover over a fenced code block in a summary or answer to copy just the code.
+- **Markdown downloads.** Use the toolbar below the summary to copy or download it with or without the conversation. Files are named `<sanitized-title>-YYYYMMDD.md`. Use **Copy code** in a code block header to copy just the code.
 - **Export and restore.** Copy Markdown with headers in the current interface language, with or without the conversation. JSON backups include history, messages, templates and preferences. Older backups without `uiLanguage` keep your local interface language. Profiles and API keys are excluded by default.
 - **Flash-free themes.** `system` (default), `light` and `dark` are applied before React renders. System mode follows changes to your OS theme.
 
