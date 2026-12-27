@@ -10,6 +10,7 @@ import type { ChatMessage, SummaryRecord } from '../../src/shared/types';
 export function ExportActions({ record, messages }: { record: SummaryRecord; messages?: ChatMessage[] }) {
   const [copied, setCopied] = useState<'summary' | 'full' | ''>('');
   const { language, tr } = useLanguage();
+  const chat = record.recordType === 'chat';
   const [error, setError] = useState<MessageKey | ''>('');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -34,9 +35,10 @@ export function ExportActions({ record, messages }: { record: SummaryRecord; mes
     <div className="copy-bar">
       {(['summary', 'full'] as const).map(mode => {
         const full = mode === 'full';
+        if (chat && !full) return null;
         if (full && !messages?.length) return null;
-        const download = tr(full ? 'downloadFull' : 'downloadMarkdown');
-        const copy = copied === mode ? tr(full ? 'copiedFull' : 'copied') : tr(full ? 'copyFull' : 'copyMarkdown');
+        const download = tr(chat ? 'downloadChat' : full ? 'downloadFull' : 'downloadMarkdown');
+        const copy = copied === mode ? tr(full ? 'copiedFull' : 'copied') : tr(chat ? 'copyChat' : full ? 'copyFull' : 'copyMarkdown');
         const Icon = copied === mode ? Check : full ? MessagesSquare : Copy;
         return <div key={mode} className="flex">
           <ActionTooltip label={copy}>

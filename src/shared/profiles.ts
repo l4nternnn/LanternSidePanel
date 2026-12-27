@@ -5,9 +5,14 @@ export function publicView({ apiKey, ...profile }: ModelProfile): PublicProfile 
   return { ...profile, hasApiKey: Boolean(apiKey) };
 }
 
+export const defaultProtocol = 'openai-compatible';
+
 export const protocols = {
   'openai-compatible': {
     label: 'openai', baseUrl: 'https://api.openai.com/v1', models: ['gpt-4o-mini', 'gpt-4o'],
+  },
+  'openai-responses': {
+    label: 'openaiResponses', baseUrl: 'https://api.openai.com/v1', models: ['gpt-5.4', 'gpt-4o-mini'],
   },
   anthropic: {
     label: 'anthropic', baseUrl: 'https://api.anthropic.com', models: ['claude-sonnet-4-6', 'claude-haiku-4-5'],
@@ -82,6 +87,8 @@ export function newProfile(protocol: ModelProfile['protocol'], language?: UiLang
 
 export const providerPresets = [
   { name: 'OpenAI', protocol: 'openai-compatible', baseUrl: protocols['openai-compatible'].baseUrl, model: protocols['openai-compatible'].models[0] },
+  { name: 'OpenAI Responses', protocol: 'openai-responses', baseUrl: protocols['openai-responses'].baseUrl, model: protocols['openai-responses'].models[0] },
+  { name: 'Volcengine Ark', label: 'volcengineArk', protocol: 'openai-responses', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', model: 'doubao-seed-2-0-lite-260428' },
   { name: 'DeepSeek', protocol: 'openai-compatible', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash' },
   { name: 'OpenRouter', protocol: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
   { name: 'SiliconFlow', protocol: 'openai-compatible', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen3-8B' },
@@ -89,3 +96,9 @@ export const providerPresets = [
   { name: 'Gemini', protocol: 'gemini', baseUrl: protocols.gemini.baseUrl, model: protocols.gemini.models[0] },
   { name: 'Ollama', protocol: 'openai-compatible', baseUrl: 'http://localhost:11434/v1', model: 'llama3.2' },
 ] as const;
+
+export function presetLabels(preset: typeof providerPresets[number], language: UiLanguage) {
+  const tr = translator(language);
+  const name = 'label' in preset ? tr(preset.label) : preset.name;
+  return { name, label: preset.name === 'Ollama' ? tr('ollamaLocal') : name };
+}

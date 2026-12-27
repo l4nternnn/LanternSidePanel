@@ -8,16 +8,16 @@ type Target = NonNullable<ReturnType<typeof videoTarget>>;
 type Segments = NonNullable<ExtractedContent['segments']>;
 
 interface VideoSiteAdapter {
-  load(input: { id: string; part?: number; tabId: number; rawUrl: string }): Promise<{
+  load(input: { id: string; part?: number; tabId: number; rawUrl: string }, signal?: AbortSignal): Promise<{
     title?: string; description?: string; tracks: SubtitleTrack[];
     videoId?: string; notice?: MessageKey; language?: string;
   }>;
-  segments(track: SubtitleTrack): Promise<Segments>;
+  segments(track: SubtitleTrack, signal?: AbortSignal): Promise<Segments>;
 }
 
 const sites: Record<Target['sourceType'], VideoSiteAdapter> = {
-  youtube: { load: ({ tabId, rawUrl, id }) => youtube(tabId, rawUrl, id), segments: youtubeSegments },
-  bilibili: { load: ({ id, part = 1 }) => bilibili(id, part), segments: bilibiliSegments },
+  youtube: { load: ({ tabId, rawUrl, id }, signal) => youtube(tabId, rawUrl, id, signal), segments: youtubeSegments },
+  bilibili: { load: ({ id, part = 1 }, signal) => bilibili(id, part, signal), segments: bilibiliSegments },
 };
 
 function rank(track: SubtitleTrack, original?: string) {
@@ -41,7 +41,7 @@ function format(segments: Segments) {
 }
 
 export async function extractVideo(target: Target, tabId: number, rawUrl: string, title: string, trackId?: string,
-  uiLanguage: UiLanguage = 'zh-CN'): Promise<ExtractedContent> {
+  uiLanguage: UiLanguage = 'zh-CN', signal?: AbortSignal): Promise<ExtractedContent> {
   let notice: MessageKey | undefined;
   const page: ExtractedContent = {
     rawUrl, normalizedUrl: normalizeUrl(rawUrl), title, sourceType: target.sourceType, videoId: target.id,
@@ -49,7 +49,7 @@ export async function extractVideo(target: Target, tabId: number, rawUrl: string
   };
   try {
     const adapter = sites[target.sourceType];
-    const info = await adapter.load({ ...target, tabId, rawUrl });
+    const info = await adapter.load({ ...target, tabId, rawUrl }, signal);
     page.title = info.title || title;
     page.description = info.description;
     page.tracks = info.tracks;
@@ -60,18 +60,21 @@ export async function extractVideo(target: Target, tabId: number, rawUrl: string
       : [...info.tracks].sort((a, b) => rank(a, language) - rank(b, language));
     for (const track of candidates) {
       try {
-        const segments = await adapter.segments(track);
+        signal?.throwIfAborted();
+        const segments = await adapter.segments(track, signal);
         if (!segments.length) continue;
         const text = format(segments);
         return { ...page, subtitleNotice: undefined, segments, activeTrackId: track.id, text,
           charCount: text.length, extractionMethod: 'subtitle' as const };
       } catch {
+        signal?.throwIfAborted();
         // A missing or expired track need not invalidate the other languages.
         notice = 'downloadFailed';
       }
     }
     notice ??= trackId ? 'emptyTrack' : 'noSubtitles';
   } catch {
+    signal?.throwIfAborted();
     notice = 'videoFailed';
   }
   return { ...page, subtitleNoticeKey: notice, subtitleNotice: translator(uiLanguage)(notice) };

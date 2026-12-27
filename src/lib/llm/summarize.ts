@@ -1,7 +1,7 @@
 import type { ExtractedContent, ModelProfile, PromptTemplate, StreamEvent, TokenUsage, UiLanguage } from '../../shared/types';
 import { promptUrl } from '../../shared/url';
 import { feedback, translator } from '../../shared/i18n';
-import { inputBudget, promptLanguage, streamLLM } from './index';
+import { accumulate, inputBudget, promptLanguage, streamLLM } from './index';
 import type { StreamRequest } from './types';
 
 const MAX_ROUNDS = 5;
@@ -70,13 +70,6 @@ function withTimeRange(chunk: string, summary: string, uiLanguage?: UiLanguage) 
   if (!times) return summary;
   const range = times.length > 1 ? translator(uiLanguage)('timeRange', times[0]!, times.at(-1)!) : times[0];
   return `${range} ${summary}`;
-}
-
-function accumulate(total: TokenUsage, usage: TokenUsage) {
-  for (const key of ['inputTokens', 'outputTokens', 'thinkingTokens', 'totalTokens'] as const) {
-    const count = usage[key];
-    if (count != null) total[key] = (total[key] ?? 0) + count;
-  }
 }
 
 export async function* summarize(request: SummaryRequest): AsyncGenerator<StreamEvent> {

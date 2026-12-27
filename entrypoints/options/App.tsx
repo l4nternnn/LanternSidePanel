@@ -1,16 +1,18 @@
-import { BookOpenText, Check, Cpu, FileText, HardDrive, Palette } from 'lucide-react';
+import { BookOpenText, Check, Cpu, FileText, Globe, HardDrive, Palette } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { SelectField, Tabs } from '../../src/components/ui';
 import { outputLanguages } from '../../src/shared/i18n';
-import type { UiLanguage } from '../../src/shared/types';
+import type { SendShortcut, UiLanguage } from '../../src/shared/types';
 import { Language, useSettings } from '../../src/shared/useSettings';
 import BackupSection from './Backup';
 import Profiles from './Profiles';
+import Search from './Search';
 import Templates from './Templates';
 
 const sections = [
   ['models', 'modelsSection', 'navModels', Cpu],
   ['templates', 'templatesSection', 'navTemplates', BookOpenText],
+  ['search', 'webSearch', 'navSearch', Globe],
   ['appearance', 'appearanceBackupSection', 'navAppearanceBackup', Palette],
 ] as const;
 
@@ -55,6 +57,9 @@ export default function Options() {
         <Tabs.Content value="templates" forceMount hidden={section !== 'templates'}>
           <Templates key={revision} settings={settings} mutate={mutate} />
         </Tabs.Content>
+        <Tabs.Content value="search" forceMount hidden={section !== 'search'}>
+          <Search key={revision} settings={settings} mutate={mutate} />
+        </Tabs.Content>
         <Tabs.Content value="appearance" forceMount hidden={section !== 'appearance'}>
           <div className="section-heading"><h2>{tr('appearanceBackupSection')}</h2></div>
           <div className="field-pair">
@@ -91,6 +96,15 @@ export default function Options() {
                   <span>{tr(theme)}<Check size={15} /></span>
                 </button>)}
             </div>
+          </section>
+          <section className="settings-group">
+            <label htmlFor="send-shortcut">{tr('sendShortcut')}</label>
+            <SelectField id="send-shortcut" value={settings.sendShortcut}
+              options={[{ value: 'enter', label: tr('sendEnter') }, { value: 'shift-enter', label: tr('sendShiftEnter') }]}
+              onValueChange={value => {
+                setLanguageSaved(false);
+                void sync({ type: 'set-send-shortcut', sendShortcut: value as SendShortcut });
+              }} />
           </section>
           <BackupSection mutate={mutate} restored={() => {
             setLanguageSaved(false);

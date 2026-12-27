@@ -1,18 +1,46 @@
-import { Check, Copy, Play } from 'lucide-react';
+import { ArrowUpRight, Check, Copy, Play } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Markdown, { type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Disclosure, SummarySkeleton } from '../../src/components/ui';
 import { seekVideo } from '../../src/shared/client';
+import { safeCitations } from '../../src/shared/markdown';
 import { useLanguage } from '../../src/shared/useSettings';
-import type { SeekRequest, SummaryRecord } from '../../src/shared/types';
+import type { Citation, SeekRequest, SummaryRecord } from '../../src/shared/types';
+import { ToolTrace } from './ToolTrace';
+import type { ToolStep } from './useStream';
 
 export type Body = Pick<SummaryRecord, 'summaryMarkdown' | 'thinkingText' | 'usage' | 'chunkSummaries'> & {
   target?: Pick<SeekRequest, 'tabId' | 'url'>;
   running?: boolean;
   progress?: string;
   actions?: ReactNode;
+  toolCalls?: ToolStep[];
+  citations?: Citation[];
 };
+
+function Sources({ citations }: { citations: Citation[] }) {
+  const { tr } = useLanguage();
+  const links = safeCitations(citations);
+  if (!links.length) return null;
+  const snippets = links.filter(item => item.snippet);
+  return <section className="sources" aria-label={tr('sources')}>
+    {snippets.length ? <Disclosure label={tr('sources')}>
+      {snippets.map(item => <p key={item.number} className="muted mb-2">
+        <strong>[{item.number}] {item.title}</strong><br />{item.snippet}
+      </p>)}
+    </Disclosure> : <strong>{tr('sources')}</strong>}
+    <div className="flex flex-wrap gap-1.5">
+      {links.map(item => <a key={item.number} href={item.url} target="_blank" rel="noopener noreferrer"
+        title={`${item.title} · ${item.url}`}>
+        <span>{item.number}</span>
+        <strong className="max-w-[40%] truncate">{item.siteName}</strong>
+        <span className="truncate">{item.title}</span>
+        <ArrowUpRight size={13} className="shrink-0" />
+      </a>)}
+    </div>
+  </section>;
+}
 
 // Transform parsed text nodes only. Code and link subtrees remain untouched.
 function timestamps() {
@@ -64,7 +92,8 @@ function CodeBlock({ children, node }: ExtraProps & { children?: ReactNode }) {
   </div>;
 }
 
-export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummaries, target, running, progress, actions }: Body) {
+export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummaries, target, running, progress, actions,
+  toolCalls, citations }: Body) {
   const { tr } = useLanguage();
   const [failed, setFailed] = useState(false);
   async function seek(seconds: number) {
@@ -73,6 +102,7 @@ export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummari
     setFailed(!ok);
   }
   return <>
+    {!!toolCalls?.length && <ToolTrace steps={toolCalls} />}
     {thinkingText && <Disclosure label={<>
       {tr('reasoning')}
       {running && !summaryMarkdown && <span className="badge pulse" aria-hidden="true">{tr('thinkingLive')}</span>}
@@ -100,6 +130,7 @@ export function SummaryBody({ summaryMarkdown, thinkingText, usage, chunkSummari
       </Markdown>
       {running && <span className="stream-dot pulse" aria-hidden="true" />}
     </article>}
+    {!!citations?.length && <Sources citations={citations} />}
     {failed && <p role="alert">{tr('missingPlayer')}</p>}
     {!!chunkSummaries?.length && <Disclosure label={tr('chunks', chunkSummaries.length)}>
       <ol className="muted list-decimal space-y-2 pl-5">

@@ -1,4 +1,4 @@
-import type { StreamEvent, TokenUsage, UiLanguage } from '../../shared/types';
+import type { Citation, StreamEvent, TokenUsage, ToolCall, UiLanguage } from '../../shared/types';
 import { feedback, type MessageKey } from '../../shared/i18n';
 import { readSSE } from '../sse';
 
@@ -30,6 +30,27 @@ function httpError(status: number): MessageKey {
     : status === 429 ? 'rateError' : status >= 500 ? 'serviceError' : 'requestError';
 }
 
+function visionUnsupported(body: string) {
+  return /image|vision|multimodal|图片|图像|视觉/i.test(body)
+    && /unsupported|not (?:supported|allowed|enabled)|does(?:n't| not) (?:support|accept)|only support|text.only|不支持/i.test(body);
+}
+
+function responseError(status: number, body: string): MessageKey {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    // Some proxies send plain text instead of an error envelope.
+  }
+  const text = body.replace(/[_-]/g, ' ');
+  if ([400, 415, 422, 501].includes(status) && visionUnsupported(text)) return 'visionUnsupported';
+  const unsupported = /unsupported|not (?:supported|allowed|permitted|implemented|available)|does(?:n't| not) (?:support|accept)|unknown (?:field|parameter|name)|unrecognized|unexpected|extra inputs|only supported|不支持/i;
+  if ([400, 422, 501].includes(status) && unsupported.test(text) && /\btools?\b|function ?(?:call|declaration)|工具/i.test(text)) {
+    return 'toolsUnsupported';
+  }
+  return classify(parsed) ?? httpError(status);
+}
+
 interface StreamOptions<T> {
   url: string;
   headers: Record<string, string>;
@@ -38,9 +59,15 @@ interface StreamOptions<T> {
   uiLanguage?: UiLanguage;
   hints?: Record<number, MessageKey>;
   decode: (chunk: T, usage: TokenUsage) => Iterable<StreamEvent>;
+  finish?: () => {
+    calls?: ToolCall[];
+    rawProviderTurn?: unknown;
+    citations?: Map<string, Citation>;
+    paused?: boolean;
+  };
 }
 
-export async function* streamSSE<T>({ url, headers, body, signal, hints, decode, uiLanguage }: StreamOptions<T>): AsyncGenerator<StreamEvent> {
+export async function* streamSSE<T>({ url, headers, body, signal, hints, decode, finish, uiLanguage }: StreamOptions<T>): AsyncGenerator<StreamEvent> {
   if (signal.aborted) return;
   try {
     const response = await fetch(url, {
@@ -50,9 +77,10 @@ export async function* streamSSE<T>({ url, headers, body, signal, hints, decode,
     if (signal.aborted) return;
     if (!response.ok) {
       const { status } = response;
-      const key = classify(await response.json().catch(() => undefined));
+      const key = responseError(status, await response.text().catch(() => ''));
       if (signal.aborted) return;
-      yield { type: 'error', ...feedback(uiLanguage, { key: key ?? httpError(status), status, hint: hints?.[status] }) };
+      const hint = key === 'visionUnsupported' || key === 'toolsUnsupported' ? undefined : hints?.[status];
+      yield { type: 'error', ...feedback(uiLanguage, { key, status, hint }) };
       return;
     }
     let received = false;
@@ -64,7 +92,8 @@ export async function* streamSSE<T>({ url, headers, body, signal, hints, decode,
         if (!data.trim()) continue;
         const chunk = JSON.parse(data);
         if (event === 'error' || chunk?.error || chunk?.type === 'error') {
-          yield { type: 'error', ...feedback(uiLanguage, { key: classify(chunk) ?? 'upstreamError' }) };
+          const key = visionUnsupported(data) ? 'visionUnsupported' : classify(chunk) ?? 'upstreamError';
+          yield { type: 'error', ...feedback(uiLanguage, { key }) };
           return;
         }
         for (const event of decode(chunk, usage)) {
@@ -72,13 +101,24 @@ export async function* streamSSE<T>({ url, headers, body, signal, hints, decode,
           if (event.type === 'done') break chunks;
           if (event.type === 'text_delta') received = true;
           yield event;
+          if (event.type === 'error') return;
         }
       }
     }
     if (signal.aborted) return;
+    // Finalize only on normal termination, including [DONE] and EOF on compatible gateways.
+    const { calls, rawProviderTurn, citations, paused } = finish?.() ?? {};
+    if (citations?.size) yield { type: 'citations', citations: [...citations.values()] };
+    for (const call of calls ?? []) {
+      if (signal.aborted) return;
+      yield { type: 'tool_call', call };
+    }
+    if (signal.aborted) return;
+    if (rawProviderTurn !== undefined && (received || calls?.length)) yield { type: 'provider_turn', rawProviderTurn };
+    if (signal.aborted) return;
     if (Object.values(usage).some(Number.isFinite)) yield { type: 'usage', usage };
-    if (!signal.aborted) {
-      yield received ? { type: 'done' } : { type: 'error', ...feedback(uiLanguage, { key: 'emptyStream' }) };
+    if (!signal.aborted && !paused) {
+      yield received || calls?.length ? { type: 'done' } : { type: 'error', ...feedback(uiLanguage, { key: 'emptyStream' }) };
     }
   } catch (error) {
     if (signal.aborted) return;

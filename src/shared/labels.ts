@@ -1,5 +1,12 @@
 import { translator } from './i18n';
-import type { SubtitleTrack, SummaryRecord, UiLanguage } from './types';
+import type { SubtitleTrack, SummaryRecord, ToolCall, UiLanguage } from './types';
+import { promptUrl } from './url';
+
+export function toolArgument({ name, arguments: args }: Pick<ToolCall, 'name' | 'arguments'>) {
+  if (name === 'fetch_url' && typeof args.url === 'string') return promptUrl(args.url).slice(0, 200);
+  if (name === 'web_search' && typeof args.query === 'string') return args.query.trim().slice(0, 200);
+  return '';
+}
 
 export function trackLabel(track: Omit<SubtitleTrack, 'url'>, language: UiLanguage) {
   let label = track.label;

@@ -29,7 +29,8 @@ export function PageCard({ title, url, children }: { title: string; url: string;
   </section>;
 }
 
-export function Summary({ title, tabId, url, settings, cached, onSaved }: {
+export function Summary({ title, tabId, url, settings, cached, onSaved, initialTemplate }: {
+  initialTemplate?: string;
   title: string;
   tabId: number; url: string; settings: PublicSettings; cached?: SummaryRecord; onSaved: (record: SummaryRecord) => void;
 }) {
@@ -43,7 +44,7 @@ export function Summary({ title, tabId, url, settings, cached, onSaved }: {
   const [record, setRecord] = useState(cached);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatting, setChatting] = useState(false);
-  const [confirmation, setConfirmation] = useState<{ input?: ExtractedContent }>();
+  const [confirmation, setConfirmation] = useState<{ input?: ExtractedContent; templateId: string }>();
   const [checking, setChecking] = useState(false);
   const stream = useStream(cached);
   const { text, thinking, usage, progress, chunkSummaries, error, warning, status } = stream;
@@ -58,9 +59,16 @@ export function Summary({ title, tabId, url, settings, cached, onSaved }: {
   const [resultTrack, setResultTrack] = useState(cached?.activeTrackInfo);
 
   const autoPreview = !!video && !missingKey && !source && !loading && !previewError;
+  const quickStart = useRef(initialTemplate);
   useEffect(() => {
     if (autoPreview) void preview();
   }, [autoPreview]);
+  useEffect(() => {
+    if (!quickStart.current || missingKey || (video && !source)) return;
+    const templateId = quickStart.current;
+    quickStart.current = undefined;
+    if (!source?.subtitleNotice) void requestStart(source, templateId);
+  }, [source, missingKey]);
   useEffect(() => { setShowSetup(false); }, [settings.activeProfileId, missingKey]);
 
   async function preview(trackId?: string) {
@@ -77,28 +85,28 @@ export function Summary({ title, tabId, url, settings, cached, onSaved }: {
     }
   }
 
-  async function requestStart(input = source) {
+  async function requestStart(input = source, templateId = settings.activeTemplateId) {
     if (missingKey) return setShowSetup(true);
     if (record) {
       setChecking(true);
       try {
-        if ((await listMessages(record.id)).length) return setConfirmation({ input });
+        if ((await listMessages(record.id)).length) return setConfirmation({ input, templateId });
       } catch {
         return setPreviewError('checkChatFailed');
       } finally {
         setChecking(false);
       }
     }
-    start(input);
+    start(input, templateId);
   }
 
-  function start(input = source) {
+  function start(input = source, templateId = settings.activeTemplateId) {
     setConfirmation(undefined);
     if (missingKey) return setShowSetup(true);
     setChatMessages([]);
     stream.start({
       type: 'start', tabId, url, source: input, trackOptions: input?.tracks ? undefined : tracks,
-      profileId: settings.activeProfileId, templateId: settings.activeTemplateId,
+      profileId: settings.activeProfileId, templateId,
     }, event => {
       setResultTrack(event.record?.activeTrackInfo ?? tracks.find(t => t.id === input?.activeTrackId));
       if (event.record) {
@@ -188,7 +196,8 @@ export function Summary({ title, tabId, url, settings, cached, onSaved }: {
       {record && <ConfirmDialog open={!!confirmation} onOpenChange={open => { if (!open) setConfirmation(undefined); }}
         onCloseAutoFocus={() => actionRef.current?.focus()}
         title={tr('regenerateTitle')} description={tr('regenerateDescription')}
-        cancelLabel={tr('cancel')} confirmLabel={tr('confirmSummary')} onConfirm={() => start(confirmation?.input)} />}
+        cancelLabel={tr('cancel')} confirmLabel={tr('confirmSummary')}
+        onConfirm={() => { if (confirmation) start(confirmation.input, confirmation.templateId); }} />}
       {status === 'cached' && <span className="badge">{tr('cached')}</span>}
       {error && <p role="alert">{error}</p>}
       {warning && <p role="alert">{warning}</p>}
@@ -200,7 +209,7 @@ export function Summary({ title, tabId, url, settings, cached, onSaved }: {
         actions={record && !running && <ExportActions record={record} messages={chatMessages} />}
         target={video ? { tabId, url } : undefined}
         chunkSummaries={status === 'done' || status === 'cached' ? chunkSummaries : undefined} {...previous} />
-      {record && !running && <Conversation record={record} profile={settings.profile} setupRequested={showSetup}
+      {record && !running && <Conversation record={record} settings={settings} setupRequested={showSetup}
         target={video ? { tabId, url } : undefined} onBusy={setChatting} onMessages={setChatMessages} />}
     </>
   );

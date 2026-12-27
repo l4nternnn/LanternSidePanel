@@ -33,7 +33,7 @@ function parsePlayer(html: string, id: string) {
   throw new Error('Video ID mismatch');
 }
 
-export async function youtube(tabId: number, url: string, id: string) {
+export async function youtube(tabId: number, url: string, id: string, signal?: AbortSignal) {
   const injected = await browser.scripting.executeScript<[], PlayerResponse | undefined>({
     target: { tabId }, world: 'MAIN',
     func: () => {
@@ -43,7 +43,7 @@ export async function youtube(tabId: number, url: string, id: string) {
   }).catch(() => []);
   let data = injected[0]?.result;
   if (data?.videoDetails?.videoId !== id) {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error('Video page unavailable');
     data = parsePlayer(await response.text(), id);
   }
@@ -64,10 +64,10 @@ export async function youtube(tabId: number, url: string, id: string) {
   };
 }
 
-export async function youtubeSegments(track: SubtitleTrack) {
+export async function youtubeSegments(track: SubtitleTrack, signal?: AbortSignal) {
   const url = new URL(track.url);
   url.searchParams.set('fmt', 'json3');
-  const response = await fetch(url.href, { redirect: 'error' });
+  const response = await fetch(url.href, { redirect: 'error', signal });
   if (!response.ok) throw new Error('Subtitle request failed');
   const data: { events: { tStartMs: number; dDurationMs?: number; segs?: { utf8: string }[] }[] } = await response.json();
   return data.events.flatMap(({ tStartMs, dDurationMs, segs }) => {

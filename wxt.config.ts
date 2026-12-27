@@ -11,6 +11,17 @@ const icons = {
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   manifestVersion: 3,
+  hooks: {
+    'build:publicAssets'(wxt, files) {
+      files.push({
+        absoluteSrc: `${wxt.config.root}/node_modules/pdfjs-dist/build/pdf.worker.min.mjs`,
+        relativeDest: 'pdf.worker.min.mjs',
+      });
+    },
+    'prepare:publicPaths'(_, paths) {
+      paths.push('/pdf.worker.min.mjs');
+    },
+  },
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
     default_locale: 'zh_CN',

@@ -12,6 +12,67 @@ const request: StreamRequest = {
   signal: new AbortController().signal,
 };
 
+function sse(...chunks: object[]) {
+  return new Response(chunks.map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join(''));
+}
+
+test('Anthropic 工具结果回传全部签名、隐藏思考与分片输入', async () => {
+  const hidden = { type: 'redacted_thinking', data: 'secret' };
+  const tool = { type: 'tool_use', id: 'c', name: 'read', input: {} };
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(sse(
+    { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '', signature: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'plan' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'abc' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'signature_delta', signature: 'def' } },
+    { type: 'content_block_start', index: 1, content_block: hidden },
+    { type: 'content_block_start', index: 2, content_block: tool },
+    { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '{"n":' } },
+    { type: 'content_block_delta', index: 2, delta: { type: 'input_json_delta', partial_json: '1}' } },
+    { type: 'content_block_stop', index: 2 }, { type: 'message_stop' },
+  )).mockResolvedValueOnce(sse({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'ok' } }));
+  vi.stubGlobal('fetch', http);
+  const events = await Array.fromAsync(streamLLM({ ...request, thinkingOverride: 'high' }));
+  expect(events).toContainEqual({ type: 'tool_call', call: { id: 'c', name: 'read', arguments: { n: 1 } } });
+  const rawProviderTurn = events.find(e => e.type === 'provider_turn')!.rawProviderTurn;
+  await Array.fromAsync(streamLLM({ ...request, thinkingOverride: 'off', messages: [
+    ...request.messages, { role: 'assistant', content: '', rawProviderTurn },
+    { role: 'tool', id: 'c', name: 'read', content: 'ok' },
+  ] }));
+  const [first, next] = http.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  expect(first.thinking.budget_tokens).toBeGreaterThan(1024);
+  expect(next).not.toHaveProperty('thinking');
+  expect(next.messages.slice(1)).toEqual([
+    { role: 'assistant', content: [{ type: 'thinking', thinking: 'plan', signature: 'abcdef' }, hidden, { ...tool, input: { n: 1 } }] },
+    { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c', content: 'ok', is_error: false }] },
+  ]);
+});
+
+test('原生搜索 pause_turn 自动续传服务端块，引用不触发本地工具', async () => {
+  const search = { type: 'server_tool_use', name: 'web_search', id: 's', input: {} };
+  const result = { type: 'web_search_tool_result', tool_use_id: 's', content: [
+    { type: 'web_search_result', url: 'https://news.example', title: 'News', encrypted_content: 'opaque' },
+  ] };
+  const citation = { type: 'web_search_result_location', url: 'https://news.example', title: 'News', cited_text: 'snippet' };
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(sse(
+    { type: 'content_block_start', index: 0, content_block: search },
+    { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: '{"query":"news"}' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'content_block_start', index: 1, content_block: result },
+    { type: 'message_delta', delta: { stop_reason: 'pause_turn' } }, { type: 'message_stop' },
+  )).mockResolvedValueOnce(sse(
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: 'answer' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'citations_delta', citation } }, { type: 'message_stop' },
+  ));
+  vi.stubGlobal('fetch', http);
+  const events = await Array.fromAsync(streamLLM({ ...request, nativeSearch: true }));
+  const body = JSON.parse(String(http.mock.calls[1]![1]?.body));
+  expect(body.tools).toMatchObject([{ type: 'web_search_20250305', name: 'web_search' }]);
+  expect(body.messages.at(-1)).toEqual({ role: 'assistant', content: [{ ...search, input: { query: 'news' } }, result] });
+  expect(events.some(e => e.type === 'tool_call' || e.type === 'error')).toBe(false);
+  expect(events).toContainEqual({ type: 'citations', citations: [{ url: citation.url, title: 'News', snippet: 'snippet' }] });
+  expect(events.filter(e => e.type === 'done')).toHaveLength(1);
+});
+
 test('JSON 401 同时提示密钥和组织直连策略', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ error: { type: 'authentication_error' } }, { status: 401 }));
   expect(await Array.fromAsync(streamLLM(request))).toEqual([

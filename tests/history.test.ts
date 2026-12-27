@@ -1,11 +1,33 @@
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { parseBackup } from '../src/shared/backup';
-import { clearMessages, deleteRecord, exportHistory, findPage, importHistory, listHistory, listMessages, saveMessages, savePage, saveSelection } from '../src/shared/history';
+import { clearMessages, deleteRecord, exportHistory, findPage, importHistory, listHistory, listMessages, savePage, saveSelection, saveTurn } from '../src/shared/history';
+import type { ChatMessage } from '../src/shared/types';
 import { presets } from '../src/shared/templates';
 import { normalizeUrl } from '../src/shared/url';
 
 beforeEach(() => { vi.stubGlobal('indexedDB', new IDBFactory()); });
+
+test('独立对话与首轮消息一起保存，附件、工具和引用可备份恢复且不占用网页缓存', async () => {
+  const user: ChatMessage = { id: 'q', recordId: 'r', role: 'user', content: '', modelId: 'demo', createdAt: 1,
+    attachments: [{ kind: 'text', name: 'notes.md', text: '笔记', charCount: 2 }] };
+  const reply: ChatMessage = { id: 'a', recordId: 'r', role: 'assistant', content: '回答', modelId: 'demo', createdAt: 2,
+    toolCalls: [{ id: 'c', name: 'web_search', argumentsSummary: '笔记', status: 'success', durationMs: 10, resultSummary: '来源' }],
+    citations: [{ title: '来源', url: 'https://example.org/' }] };
+  const record = await saveTurn(undefined, user, reply, '模型');
+  expect(await indexedDB.databases()).toEqual([{ name: 'lantern-sidepanel', version: 1 }]);
+  expect(record).toMatchObject({ recordType: 'chat', title: 'notes.md', normalizedUrl: '', rawUrl: '', domain: '',
+    extractedText: '', summaryMarkdown: '' });
+  const parsed = parseBackup(JSON.stringify({ version: 1, ...await exportHistory(), templates: presets,
+    preferences: { outputLanguage: '简体中文', activeTemplateId: 'brief', activeProfileId: 'default' } }));
+  await deleteRecord(record.id);
+  await importHistory(parsed);
+  expect(await listHistory()).toEqual([record]);
+  expect(await listMessages(record.id)).toEqual([user, reply]);
+  const url = 'https://example.org/';
+  await importHistory({ summaries: [{ ...record, normalizedUrl: url, rawUrl: url }], messages: [] });
+  expect(await findPage(url)).toBeUndefined();
+});
 
 test('问答按轮次保存，跳过无关联的导入消息，清空或覆盖只影响对应记录', async () => {
   const input = {
@@ -16,14 +38,15 @@ test('问答按轮次保存，跳过无关联的导入消息，清空或覆盖�
   const b = await savePage({ ...input, rawUrl: 'https://b.example/' });
   const q = { id: 'q', recordId: a.id, role: 'user' as const, modelId: 'demo', content: '问题', createdAt: 1 };
   const reply = { ...q, id: 'a', role: 'assistant' as const, content: '答案', createdAt: 2 };
-  await saveMessages([q, reply]);
-  await saveMessages([{ ...q, id: 'other', recordId: b.id }]);
+  await saveTurn(a, q, reply, input.profileName);
+  const savedB = await saveTurn(b, { ...q, id: 'other', recordId: b.id },
+    { ...reply, id: 'other-reply', recordId: b.id }, input.profileName);
   await importHistory({ summaries: [], messages: [{ ...q, id: 'orphan', recordId: 'missing' }] });
-  expect((await exportHistory()).messages).toHaveLength(3);
+  expect((await exportHistory()).messages).toHaveLength(4);
   await clearMessages(b.id);
   expect(await listMessages(b.id)).toEqual([]);
   expect(await listMessages(a.id)).toEqual([q, reply]);
-  expect(await findPage(b.rawUrl)).toEqual(b);
+  expect(await findPage(b.rawUrl)).toEqual(savedB);
   await savePage({ ...input, summaryMarkdown: '更新' });
   expect(await listMessages(a.id)).toEqual([]);
   expect(await findPage(a.rawUrl)).toMatchObject({ id: a.id, summaryMarkdown: '更新' });

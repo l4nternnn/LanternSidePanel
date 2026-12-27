@@ -10,7 +10,7 @@ function result<T>(request: IDBRequest<T>): Promise<T> {
 }
 
 async function transaction<T>(mode: IDBTransactionMode, run: (summaries: IDBObjectStore, messages: IDBObjectStore) => Promise<T>) {
-  const open = indexedDB.open('edge-ai-summarizer', 1);
+  const open = indexedDB.open('lantern-sidepanel', 1);
   open.onupgradeneeded = () => {
     const summaries = open.result.createObjectStore('summaries', { keyPath: 'id' });
     summaries.createIndex('normalizedUrl', 'normalizedUrl');
@@ -85,6 +85,24 @@ export function listHistory(): Promise<SummaryRecord[]> {
   return transaction('readonly', async store => (await result(store.index('updatedAt').getAll())).reverse());
 }
 
+export function historyMessageText() {
+  return transaction('readonly', (_, messages) => new Promise<Map<string, string[]>>((resolve, reject) => {
+    // Walk one row at a time so the list never retains image payloads or tool thumbnails.
+    const text = new Map<string, string[]>();
+    const request = messages.openCursor();
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return resolve(text);
+      const message: ChatMessage = cursor.value;
+      const entries = text.get(message.recordId) ?? [];
+      entries.push(message.content, ...message.attachments?.map(file => file.name) ?? []);
+      text.set(message.recordId, entries);
+      cursor.continue();
+    };
+  }));
+}
+
 export function listMessages(recordId: string) {
   return transaction('readonly', async (_, messages) => {
     const rows: ChatMessage[] = await result(messages.index('recordId').getAll(recordId));
@@ -92,15 +110,26 @@ export function listMessages(recordId: string) {
   });
 }
 
-export function saveMessages(rows: ChatMessage[], expectedUpdatedAt?: number) {
+export function saveTurn(record: SummaryRecord | undefined, user: ChatMessage, reply: ChatMessage, profileName: string) {
   return transaction('readwrite', async (store, messages) => {
-    for (const id of new Set(rows.map(row => row.recordId))) {
-      const record: SummaryRecord | undefined = await result(store.get(id));
-      if (!record || (expectedUpdatedAt !== undefined && record.updatedAt !== expectedUpdatedAt)) {
-        throw new Error('Summary changed or deleted');
-      }
+    const id = user.recordId;
+    if (reply.recordId !== id || (record && record.id !== id)) throw new Error('Mismatched conversation');
+    if (record) {
+      const current: SummaryRecord | undefined = await result(store.get(id));
+      if (current?.updatedAt !== record.updatedAt) throw new Error('Conversation changed or deleted');
     }
-    for (const row of rows) messages.add(row);
+    const latest = await result(store.index('updatedAt').openKeyCursor(null, 'prev'));
+    const updatedAt = Math.max(reply.createdAt, Number(latest?.key ?? 0) + 1);
+    const saved: SummaryRecord = record ? { ...record, updatedAt } : {
+      id, recordType: 'chat', title: (user.content.trim() || user.attachments?.[0]?.name || '').slice(0, 80),
+      normalizedUrl: '', rawUrl: '', domain: '', extractedText: '', summaryMarkdown: '', sourceType: 'webpage',
+      profileName, modelId: user.modelId, templateId: 'chat', createdAt: user.createdAt, updatedAt,
+    };
+    if (record) store.put(saved);
+    else store.add(saved);
+    messages.add(user);
+    messages.add(reply);
+    return saved;
   });
 }
 

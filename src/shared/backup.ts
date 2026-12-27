@@ -1,10 +1,11 @@
 import { exportHistory, importHistory, type HistoryData } from './history';
+import { resolveSearchProvider } from '../lib/search/config';
 import { send } from './client';
 import { isUiLanguage, translator } from './i18n';
 import { resolveProfile } from './profiles';
 import { presets } from './templates';
-import type { BackupSettings, LocalizedError, ModelProfile, Mutate, UiLanguage } from './types';
-import { normalizeUrl } from './url';
+import type { BackupSettings, BackupSearchProvider, LocalizedError, ModelProfile, Mutate, UiLanguage } from './types';
+import { normalizeUrl, webUrl } from './url';
 
 export interface Backup extends HistoryData, BackupSettings {
   version: 1;
@@ -13,24 +14,26 @@ export interface Backup extends HistoryData, BackupSettings {
 export async function buildBackup(includeKeys: boolean): Promise<Backup | LocalizedError> {
   const state = await send({ type: 'get-profile' });
   if ('error' in state) return state;
-  const { templates, outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage } = state;
+  const { templates, outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage, activeSearchProviderId, sendShortcut } = state;
   const backup: Backup = {
     version: 1, ...await exportHistory(), templates,
-    preferences: { outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage },
+    preferences: { outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage, activeSearchProviderId, sendShortcut },
+    searchProviders: state.searchProviders.map(({ hasApiKey: _, ...provider }) => provider),
   };
-  if (includeKeys) {
+  if (includeKeys === true) {
     const result = await send({ type: 'export-profiles', includeKeys: true });
     if ('error' in result) return result;
     backup.profiles = result.profiles;
+    backup.searchProviders = result.searchProviders;
   }
   return backup;
 }
 
 export async function restoreBackup(text: string, language: UiLanguage, mutate: Mutate = send) {
   const data = parseBackup(text, language);
-  const { templates, preferences, profiles } = data;
+  const { templates, preferences, profiles, searchProviders } = data;
   await importHistory(data);
-  const state = await mutate({ type: 'restore-settings', input: { templates, preferences, profiles } });
+  const state = await mutate({ type: 'restore-settings', input: { templates, preferences, profiles, searchProviders } });
   return { state, counts: [data.summaries.length, data.messages.length, templates.length] };
 }
 
@@ -65,7 +68,9 @@ function common(row: unknown): row is Record<string, unknown> {
 function summary(row: unknown) {
   if (!common(row) || typeof row.rawUrl !== 'string') return false;
   const isSelection = row.recordType === 'selection';
-  if (!isSelection) {
+  if (row.recordType === 'chat') {
+    if (row.rawUrl !== '') return false;
+  } else if (!isSelection) {
     if (!filled(row.rawUrl)) return false;
     const url = URL.parse(row.rawUrl);
     if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return false;
@@ -73,7 +78,7 @@ function summary(row: unknown) {
     const url = URL.parse(row.rawUrl);
     if (url && (url.username || url.password)) return false;
   }
-  return oneOf(row.recordType, ['page', 'selection']) && oneOf(row.sourceType, ['webpage', 'youtube', 'bilibili', 'selection'])
+  return oneOf(row.recordType, ['page', 'selection', 'chat']) && oneOf(row.sourceType, ['webpage', 'youtube', 'bilibili', 'selection'])
     && typeof row.normalizedUrl === 'string' && typeof row.domain === 'string' && typeof row.title === 'string'
     && typeof row.extractedText === 'string' && typeof row.summaryMarkdown === 'string'
     && filled(row.profileName) && filled(row.templateId) && count(row.updatedAt)
@@ -96,13 +101,25 @@ function profile(p: unknown) {
       'thinkingLevel', 'thinkingBudget', 'includeUsage', 'omitSamplingParams', 'thinkingEnabled'].includes(k));
 }
 
+function searchProvider(value: unknown) {
+  if (!object(value) || !filled(value.id) || !filled(value.name) || !filled(value.baseUrl) || !filled(value.type)
+    || !['apiKey', 'searchEngine', 'authHeader'].every(k => value[k] === undefined || typeof value[k] === 'string')
+    || !Object.keys(value).every(k => ['id', 'name', 'baseUrl', 'type', 'apiKey', 'searchEngine', 'authHeader'].includes(k))) return false;
+  const p = value as unknown as BackupSearchProvider;
+  return typeof resolveSearchProvider({ ...p, apiKey: p.apiKey ?? '' }, undefined, true) !== 'string';
+}
+
 export function validSettings(data: unknown): data is BackupSettings {
   if (!object(data) || !object(data.preferences) || !Array.isArray(data.templates)) return false;
-  const { outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage } = data.preferences;
+  const { outputLanguage, activeTemplateId, activeProfileId, theme, uiLanguage, activeSearchProviderId, sendShortcut } = data.preferences;
   return filled(outputLanguage) && filled(activeTemplateId) && filled(activeProfileId)
     && (theme === undefined || oneOf(theme, ['system', 'light', 'dark']))
     && (uiLanguage === undefined || isUiLanguage(uiLanguage))
-    && Object.keys(data.preferences).every(k => ['outputLanguage', 'activeTemplateId', 'activeProfileId', 'theme', 'uiLanguage'].includes(k))
+    && (activeSearchProviderId === undefined || filled(activeSearchProviderId))
+    && (sendShortcut === undefined || oneOf(sendShortcut, ['enter', 'shift-enter']))
+    && Object.keys(data.preferences).every(k => ['outputLanguage', 'activeTemplateId', 'activeProfileId', 'theme', 'uiLanguage',
+      'activeSearchProviderId', 'sendShortcut'].includes(k))
+    && (data.searchProviders === undefined || (Array.isArray(data.searchProviders) && data.searchProviders.every(searchProvider)))
     && data.templates.every(t => object(t) && filled(t.id) && filled(t.name) && filled(t.systemPrompt)
       && filled(t.userPromptTemplate) && oneOf(t.recommendedFor, ['webpage', 'selection', 'video', 'any'])
       && t.isBuiltIn === presets.some(p => p.id === t.id)
@@ -110,13 +127,42 @@ export function validSettings(data: unknown): data is BackupSettings {
     && (data.profiles === undefined || (Array.isArray(data.profiles) && data.profiles.every(profile)));
 }
 
+function image(value: unknown) {
+  return typeof value === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(value);
+}
+
+function attachment(a: unknown) {
+  if (!object(a) || !filled(a.name)) return false;
+  if (a.kind === 'image') return filled(a.mimeType) && image(a.dataUrl) && String(a.dataUrl).startsWith(`data:${a.mimeType};`)
+    && Object.keys(a).every(k => ['kind', 'name', 'mimeType', 'dataUrl'].includes(k));
+  return oneOf(a.kind, ['text', 'pdf', 'page']) && typeof a.text === 'string' && count(a.charCount)
+    && (a.truncated === undefined || typeof a.truncated === 'boolean')
+    && Object.keys(a).every(k => ['kind', 'name', 'text', 'charCount', 'truncated'].includes(k));
+}
+
+function trace(t: unknown) {
+  return object(t) && filled(t.id) && filled(t.name) && oneOf(t.status, ['success', 'error']) && count(t.durationMs)
+    && typeof t.argumentsSummary === 'string' && typeof t.resultSummary === 'string'
+    && (t.thumbnail === undefined || image(t.thumbnail))
+    && Object.keys(t).every(k => ['id', 'name', 'argumentsSummary', 'status', 'durationMs', 'resultSummary', 'thumbnail'].includes(k));
+}
+
+function citation(c: unknown) {
+  return object(c) && filled(c.url) && !!webUrl(c.url) && filled(c.title)
+    && ['snippet', 'siteName'].every(k => c[k] === undefined || typeof c[k] === 'string')
+    && Object.keys(c).every(k => ['url', 'title', 'snippet', 'siteName'].includes(k));
+}
+
 function valid(data: unknown): data is Backup {
   if (!object(data) || data.version !== 1 || !Array.isArray(data.summaries) || !data.summaries.every(summary)
     || !Array.isArray(data.messages) || !validSettings(data)) return false;
   const ids = new Set(data.summaries.map(row => row.id));
   return data.messages.every(m => common(m) && ids.has(m.recordId) && oneOf(m.role, ['user', 'assistant'])
+    && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.every(attachment)))
+    && (m.toolCalls === undefined || (Array.isArray(m.toolCalls) && m.toolCalls.every(trace)))
+    && (m.citations === undefined || (Array.isArray(m.citations) && m.citations.every(citation)))
     && typeof m.content === 'string' && Object.keys(m).every(k =>
-      ['id', 'recordId', 'role', 'content', 'thinkingText', 'usage', 'modelId', 'createdAt'].includes(k)));
+      ['id', 'recordId', 'role', 'content', 'thinkingText', 'usage', 'modelId', 'createdAt', 'attachments', 'toolCalls', 'citations'].includes(k)));
 }
 
 export function mergeById<T extends { id: string }>(local: T[], incoming: T[]) {
@@ -130,7 +176,9 @@ export function parseBackup(text: string, language: UiLanguage = 'zh-CN'): Backu
   if (!valid(data)) throw new Error(translator(language)('invalidBackup'));
   for (const row of data.summaries) {
     const parsed = URL.parse(row.rawUrl);
-    if (parsed && /^https?:$/.test(parsed.protocol)) {
+    if (row.recordType === 'chat') {
+      row.normalizedUrl = row.domain = '';
+    } else if (parsed && /^https?:$/.test(parsed.protocol)) {
       row.normalizedUrl = normalizeUrl(row.rawUrl);
       row.domain = parsed.hostname;
     } else {
@@ -142,5 +190,6 @@ export function parseBackup(text: string, language: UiLanguage = 'zh-CN'): Backu
     version: 1, summaries: mergeById([], data.summaries), messages: mergeById([], data.messages),
     preferences: data.preferences, templates: mergeById([], data.templates),
     profiles: data.profiles && mergeById([], data.profiles),
+    searchProviders: data.searchProviders && mergeById([], data.searchProviders),
   };
 }

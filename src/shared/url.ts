@@ -1,3 +1,8 @@
+export function webUrl(value: string) {
+  const url = URL.parse(value);
+  return url && /^https?:$/.test(url.protocol) && !url.username && !url.password ? value : undefined;
+}
+
 const tracking = /^(utm_.*|spm|spm_id_from|fbclid|gclid|vd_source|share_source|share_medium|share_session_id|share_tag|msclkid|dclid|mc_cid|mc_eid)$/i;
 
 export function videoTarget(url: URL) {

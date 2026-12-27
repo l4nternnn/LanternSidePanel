@@ -2,13 +2,13 @@ import { Check, Copy, Eye, EyeOff, KeyRound, Monitor, PlugZap, Plus, Save, Star,
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, SelectField } from '../../src/components/ui';
 import { send } from '../../src/shared/client';
-import { newProfile, profileName, protocols, providerPresets, requiresApiKey, sameEndpoint } from '../../src/shared/profiles';
+import { defaultProtocol, newProfile, presetLabels, profileName, protocols, providerPresets, requiresApiKey, sameEndpoint } from '../../src/shared/profiles';
 import { formatNotice, translator, type MessageKey, type Notice } from '../../src/shared/i18n';
 import { useLanguage } from '../../src/shared/useSettings';
 import type { ModelProfile, Mutate, PublicProfile, PublicSettings, SettingsMutation, UiLanguage } from '../../src/shared/types';
 
 function blank(language: UiLanguage): PublicProfile {
-  return { ...newProfile('openai-compatible', language), id: '', hasApiKey: false };
+  return { ...newProfile(defaultProtocol, language), id: '', hasApiKey: false };
 }
 
 function draftName({ name, protocol }: PublicProfile, language: UiLanguage) {
@@ -20,10 +20,11 @@ function profileInput(draft: PublicProfile, apiKey: string): ModelProfile {
   const { id, protocol, name, baseUrl, model, maxContextChars } = draft;
   return {
     id, protocol, name, baseUrl, model, apiKey, maxContextChars,
-    ...(protocol === 'openai-compatible'
-      ? { includeUsage: draft.includeUsage ?? true, omitSamplingParams: draft.omitSamplingParams ?? true }
-      : { thinkingEnabled: draft.thinkingEnabled ?? false, ...(protocol === 'anthropic'
-        ? { thinkingBudget: draft.thinkingBudget ?? 2048 } : { thinkingLevel: draft.thinkingLevel }) }),
+    ...(protocol === 'openai-compatible' && {
+      includeUsage: draft.includeUsage ?? true, omitSamplingParams: draft.omitSamplingParams ?? true,
+    }),
+    thinkingEnabled: draft.thinkingEnabled ?? false,
+    ...(protocol === 'anthropic' ? { thinkingBudget: draft.thinkingBudget ?? 2048 } : { thinkingLevel: draft.thinkingLevel }),
   };
 }
 
@@ -92,7 +93,7 @@ export default function Profiles({ settings, mutate }: { settings: PublicSetting
   const baseline = stored && profileInput({ ...stored, name: draftName(stored, language) }, '');
   const dirty = !baseline || (Object.keys(input) as (keyof ModelProfile)[]).some(key => input[key] !== baseline[key]);
   const initial = !dirty && id === 'default' && !stored?.hasApiKey
-    && sameEndpoint(draft, protocols['openai-compatible'].baseUrl, 'openai-compatible');
+    && sameEndpoint(draft, protocols[defaultProtocol].baseUrl, defaultProtocol);
   return (
     <fieldset disabled={saving || testing}>
       <div className="section-heading">
@@ -131,9 +132,9 @@ export default function Profiles({ settings, mutate }: { settings: PublicSetting
         <h3>{tr('providerPreset')}{!id && <span className="badge ml-2">{tr('newModel')}</span>}</h3>
         <div className="chips" role="group" aria-label={tr('providerPreset')}>
           {providerPresets.map(preset => {
-            const label = preset.name === 'Ollama' ? tr('ollamaLocal') : preset.name;
+            const { name, label } = presetLabels(preset, language);
             return <button key={preset.name} title={tr('applyPreset', label)}
-              onClick={() => select({ ...blank(language), ...preset, id: initial ? id : '' })}>{label}</button>;
+              onClick={() => select({ ...blank(language), ...preset, name, id: initial ? id : '' })}>{label}</button>;
           })}
         </div>
       </section>
@@ -190,25 +191,24 @@ export default function Profiles({ settings, mutate }: { settings: PublicSetting
         </section>
         <section className="settings-group">
           <h3>{tr('protocolOptions')}</h3>
+          {protocol === 'openai-compatible' && <div className="field-pair items-center">
+            <label><input type="checkbox" name="includeUsage" checked={draft.includeUsage ?? true}
+              onChange={e => edit({ includeUsage: e.target.checked })} />{tr('includeUsage')}</label>
+            <label><input type="checkbox" name="omitSamplingParams" checked={draft.omitSamplingParams ?? true}
+              onChange={e => edit({ omitSamplingParams: e.target.checked })} />{tr('omitSampling')}</label>
+          </div>}
           <div className="field-pair items-center">
-            {protocol === 'openai-compatible' ? <>
-              <label><input type="checkbox" name="includeUsage" checked={draft.includeUsage ?? true}
-                onChange={e => edit({ includeUsage: e.target.checked })} />{tr('includeUsage')}</label>
-              <label><input type="checkbox" name="omitSamplingParams" checked={draft.omitSamplingParams ?? true}
-                onChange={e => edit({ omitSamplingParams: e.target.checked })} />{tr('omitSampling')}</label>
-            </> : <>
-              <label><input type="checkbox" name="thinkingEnabled" checked={draft.thinkingEnabled ?? false}
-                onChange={e => edit({ thinkingEnabled: e.target.checked })} />{tr('enableThinking')}</label>
-              {protocol === 'anthropic'
-                ? <label>{tr('thinkingBudget')}<input name="thinkingBudget" type="number" min="1024" value={(draft.thinkingBudget ?? 2048) || ''}
-                  onChange={e => edit({ thinkingBudget: Number(e.target.value) })} required /></label>
-                : <div>
-                  <label htmlFor="thinking-level">{tr('thinkingLevel')}</label>
-                  <SelectField id="thinking-level" value={draft.thinkingLevel ?? 'modelDefault'}
-                    options={(['modelDefault', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const).map(value => ({ value, label: tr(value) }))}
-                    onValueChange={value => edit({ thinkingLevel: value === 'modelDefault' ? undefined : value as ModelProfile['thinkingLevel'] })} />
-                </div>}
-            </>}
+            <label><input type="checkbox" name="thinkingEnabled" checked={draft.thinkingEnabled ?? false}
+              onChange={e => edit({ thinkingEnabled: e.target.checked })} />{tr('enableThinking')}</label>
+            {protocol === 'anthropic'
+              ? <label>{tr('thinkingBudget')}<input name="thinkingBudget" type="number" min="1024" value={(draft.thinkingBudget ?? 2048) || ''}
+                onChange={e => edit({ thinkingBudget: Number(e.target.value) })} required /></label>
+              : <div>
+                <label htmlFor="thinking-level">{tr('thinkingLevel')}</label>
+                <SelectField id="thinking-level" value={draft.thinkingLevel ?? 'modelDefault'}
+                  options={(['modelDefault', 'minimal', 'low', 'medium', 'high', 'xhigh'] as const).map(value => ({ value, label: tr(value) }))}
+                  onValueChange={value => edit({ thinkingLevel: value === 'modelDefault' ? undefined : value as ModelProfile['thinkingLevel'] })} />
+              </div>}
           </div>
         </section>
         <div className="save-row">

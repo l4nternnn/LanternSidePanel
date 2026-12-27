@@ -15,7 +15,9 @@ function readFile(file: File) {
   });
 }
 
-export default function BackupSection({ mutate, restored }: { mutate: Mutate; restored: () => void }) {
+export default function BackupSection({ mutate, restored }: {
+  mutate: Mutate; restored: () => void;
+}) {
   const picker = useRef<HTMLInputElement>(null);
   const [includeKeys, setIncludeKeys] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +39,7 @@ export default function BackupSection({ mutate, restored }: { mutate: Mutate; re
       const backup = await buildBackup(includeKeys);
       if ('error' in backup) return setError(backup.errorKey);
       const file = new Blob([JSON.stringify(backup)], { type: 'application/json' });
-      downloadBlob(file, `edge-ai-${new Date().toISOString().slice(0, 10)}${includeKeys ? '-private' : ''}.json`);
+      downloadBlob(file, `lantern-sidepanel-backup-${new Date().toISOString().slice(0, 10)}${includeKeys ? '-private' : ''}.json`);
       setMessage({ key: 'exported', values: [backup.summaries.length, backup.messages.length] });
     } catch {
       setError('exportFailed');

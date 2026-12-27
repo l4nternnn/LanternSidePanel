@@ -6,7 +6,8 @@ import { publicView } from './profiles';
 import { watchSystemTheme } from './theme';
 import type { Mutate, PublicSettings, SettingsRequest, UiLanguage } from './types';
 
-const keys = ['profiles', 'activeProfileId', 'templates', 'activeTemplateId', 'outputLanguage', 'theme', 'uiLanguage'] as const;
+const keys = ['profiles', 'activeProfileId', 'templates', 'activeTemplateId', 'outputLanguage', 'theme', 'uiLanguage',
+  'searchProviders', 'activeSearchProviderId', 'sendShortcut', 'onboardingCompleted'] as const;
 
 // Storage and runtime messages can serialize flat profile/template fields in different orders.
 function matches(value: unknown, expected: unknown) {
@@ -18,7 +19,7 @@ function matches(value: unknown, expected: unknown) {
 }
 
 export const Language = createContext<UiLanguage>('zh-CN');
-const cacheKey = 'edge-ai-ui-language';
+const cacheKey = 'lantern-sidepanel-ui-language';
 
 function cachedLanguage(): UiLanguage {
   try {
@@ -98,7 +99,8 @@ export function useSettings(title: 'optionsTitle' | 'panelTitle') {
       for (const key of keys) {
         const change = changes[key];
         if (!change) continue;
-        const value = change.newValue;
+        // Invalidate the list without reading its secrets from the storage event.
+        const value = key === 'searchProviders' ? undefined : change.newValue;
         pending.current.set(key, key === 'profiles' && Array.isArray(value) ? value.map(publicView) : value);
       }
       reconcile();

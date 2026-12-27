@@ -1,7 +1,7 @@
 (() => {
   let mode = 'system';
   try {
-    const saved = localStorage.getItem('edge-ai-theme');
+    const saved = localStorage.getItem('lantern-sidepanel-theme');
     if (saved === 'light' || saved === 'dark') mode = saved;
   } catch {
     // Follow the system when storage is unavailable.

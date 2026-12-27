@@ -73,7 +73,7 @@ export function SelectionSummary({ task, settings, onBack }: {
         running={running} progress={progress || tr('summarizingSelection')}
         actions={record && !running && <ExportActions record={record} messages={messages} />}
         chunkSummaries={status === 'done' ? chunkSummaries : undefined} />
-      {record && !running && <Conversation record={record} profile={settings.profile} onMessages={setMessages} />}
+      {record && !running && <Conversation record={record} settings={settings} onMessages={setMessages} />}
     </>
   );
 }

@@ -13,7 +13,7 @@ test.each([
   expect(init?.matches('script[src="/theme-init.js"]:not([async],[defer],[type="module"])')).toBe(true);
   expect(doc.querySelector('script:not([src])')).toBeNull();
 
-  localStorage.setItem('edge-ai-theme', saved);
+  localStorage.setItem('lantern-sidepanel-theme', saved);
   runInNewContext(readFileSync('public/theme-init.js', 'utf8'), {
     document: doc, localStorage, matchMedia: () => ({ matches: systemDark }),
   });

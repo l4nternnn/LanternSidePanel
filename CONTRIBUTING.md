@@ -1,4 +1,4 @@
-# 贡献指南
+# LanternSidePanel 贡献指南
 
 欢迎提交可复现的问题、使用场景和改进。涉及密钥、隐私或权限的漏洞请走[私密报告渠道](SECURITY.md)，不要在公开 Issue 或 PR 中披露。
 
@@ -14,11 +14,11 @@ pnpm install --frozen-lockfile
 
 ## 开发与测试
 
-- `entrypoints/` 包含后台、正文提取入口、侧边栏和设置页。`src/lib/` 负责内容提取与模型调用，`src/shared/` 管理消息类型、设置、历史和备份。
+- `entrypoints/` 包含后台、正文提取入口、侧边栏和设置页。`src/lib/` 负责内容提取、模型协议、智能体工具和搜索，`src/shared/` 管理消息类型、设置、历史和备份。
 - 在 `src/shared/i18n.ts` 同步维护简体中文和英语文案。扩展清单的文案在 `public/_locales/` 下维护。修改语言相关行为时，检查双向切换、输出语言独立性与自定义模板保留。
 - 在 `tests/` 补充与行为对应的 Vitest 用例。界面交互优先通过 Testing Library 的角色和可访问名称验证，存储使用 fake-indexeddb，网络和浏览器接口使用模拟实现。
 - **测试不要使用真实 API Key、Cookie、用户备份或私有网页。** 用虚构数据模拟流式响应、错误、中止与重试。修复缺陷时，先写能复现原问题的用例。
-- 修改权限、数据格式或公开行为时，说明对现有用户的影响，同步更新双语说明和相关安全文档。保留旧历史及备份的读取能力。
+- 修改权限、数据格式或公开行为时，说明对现有用户的影响，同步更新双语说明和相关安全文档。直接使用 IndexedDB `lantern-sidepanel`，不迁移旧名称的数据库。保持现有库及备份格式可读。
 
 可先运行单个相关文件，例如 `pnpm exec vitest run tests/history.test.ts`。`pnpm test` 不包含 `e2e/`。如未安装 Playwright Chromium，先运行一次 `pnpm exec playwright install chromium`。提交 PR 前依次执行：
 
@@ -32,11 +32,14 @@ pnpm test:e2e
 
 独立的 `e2e` CI 任务与本地一样，在无头 Chromium 中加载刚构建的 Chrome MV3 扩展。冒烟测试使用临时浏览器配置和本机随机端口的 HTTP/SSE 服务，不依赖外部模型。修改相关功能时，补充以下回归检查：
 
-- 核对七个预设：OpenAI、DeepSeek、OpenRouter、SiliconFlow、Anthropic、Gemini、Ollama（本地）。仅 `localhost`、`127.0.0.1`、`[::1]` 上的 OpenAI 兼容接口可免 API Key。远程服务必须提供密钥，已有密钥的配置更换 Base URL 后须重新输入。
+- 核对九个模型预设：OpenAI、OpenAI Responses、Volcengine Ark（火山方舟）、DeepSeek、OpenRouter、SiliconFlow、Anthropic、Gemini、Ollama（本地）。仅 `localhost`、`127.0.0.1`、`[::1]` 上的 OpenAI 兼容接口可免 API Key。远程模型必须提供密钥，已有密钥的配置更换 Base URL 后须重新输入。
 - 「测试连接」使用草稿且不保存，成功时显示毫秒耗时。HTTP 与 SSE 错误仅按白名单错误码提供本地化提示，不回显原始错误响应。
-- 检查摘要与回答的代码块复制、摘要或含追问全文的一键 `.md` 下载及文件名清理，以及历史来源筛选（全部、网页、视频、划词）与关键词搜索的组合。
+- 检查对话默认发送的活动标签元数据（标题、去掉凭据和查询及片段的网址、来源类型），区分主动附加和工具读取。覆盖截图续传、粘贴图片、文本与 PDF 本地提取、当前页附件截断及历史回读。
+- 模型与搜索服务密钥保存在 `chrome.storage.local`，常规设置响应只返回密钥状态。验证默认备份含无密钥的搜索配置和历史附件，只有显式勾选私密备份才导出模型配置以及两类明文密钥。备份和 Markdown 文件名均以 `lantern-sidepanel-` 开头。
+- `fetch_url` 只直连合规的公网 HTTP(S) 主机，不带凭据；模拟本地和私网地址、逐跳校验（上限三次，目标不可见时拒绝）、非 HTML/XHTML/纯文本与超过 2 MiB 的字节流。关闭联网搜索时不得调用第三方提取服务，开启时也不得用提取服务绕过校验。详见[数据流向](SECURITY.md)。
+- 检查代码块复制、摘要或对话下载及文件名清理。组合测试历史筛选「全部 / 网页总结 / 对话」和关键词搜索（标题、域名、摘要、消息及附件名）。网页总结包含视频与划词；清空独立对话删除记录，清空追问保留摘要。
 
-按[安装说明](README.zh-CN.md#安装)加载 `.output/edge-mv3/` 或 `.output/chrome-mv3/` 检查受影响的操作。涉及打包时，再依次运行 `pnpm zip:edge` 和 `pnpm zip:chrome`，检查 `.output/` 下的两个 ZIP。
+按[安装说明](README.md#快速开始)加载 `.output/edge-mv3/` 或 `.output/chrome-mv3/` 检查受影响的操作。涉及打包时，再依次运行 `pnpm zip:edge` 和 `pnpm zip:chrome`，检查 `.output/` 下的两个 ZIP。
 
 ## 发起合并请求
 

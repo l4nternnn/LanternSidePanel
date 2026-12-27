@@ -1,9 +1,10 @@
 import { streamAnthropic } from './anthropic';
 import { streamGemini } from './gemini';
 import { streamOpenAI } from './openai';
+import { streamOpenAIResponses } from './openai-responses';
 import type { StreamAdapter } from './types';
 import { outputLanguages, translator } from '../../shared/i18n';
-import type { ConnectionResult, ModelProfile, UiLanguage } from '../../shared/types';
+import type { ConnectionResult, ModelProfile, TokenUsage, UiLanguage } from '../../shared/types';
 import { resolveProfile } from '../../shared/profiles';
 
 export function promptLanguage(language: string, uiLanguage?: UiLanguage) {
@@ -17,11 +18,19 @@ export function inputBudget(maxContextChars: number) {
   return maxContextChars - Math.min(4096, Math.ceil(maxContextChars / 5));
 }
 
+export function accumulate(total: TokenUsage, usage: TokenUsage) {
+  for (const key of ['inputTokens', 'outputTokens', 'thinkingTokens', 'totalTokens'] as const) {
+    const count = usage[key];
+    if (count != null) total[key] = (total[key] ?? 0) + count;
+  }
+}
+
 export const streamLLM: StreamAdapter = request => {
   switch (request.profile.protocol) {
     case 'anthropic': return streamAnthropic(request);
     case 'gemini': return streamGemini(request);
     case 'openai-compatible': return streamOpenAI(request);
+    case 'openai-responses': return streamOpenAIResponses(request);
     default: throw new Error(translator(request.uiLanguage)('unsupportedProtocol'));
   }
 };

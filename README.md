@@ -1,116 +1,141 @@
-[English](README.md) | [简体中文](README.zh-CN.md)
+<div align="center">
 
-# SidePanel AI Summarizer / AI 网页总结
+<img src="./public/icon/128.png" alt="LanternSidePanel Logo" width="76" height="76" />
 
-[![CI](https://github.com/l4nternnn/sidepanel-ai-summarizer/actions/workflows/ci.yml/badge.svg)](https://github.com/l4nternnn/sidepanel-ai-summarizer/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/l4nternnn/sidepanel-ai-summarizer)](https://github.com/l4nternnn/sidepanel-ai-summarizer/releases)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-![Edge & Chrome MV3](https://img.shields.io/badge/Edge_%26_Chrome-MV3-2563EB)
+# LanternSidePanel
 
-Summarize articles, selected text and video subtitles in the browser side panel. Ask follow-up questions without leaving the page. Bring your own API key (BYOK): settings and history stay on your device, and the extension calls your chosen model endpoint directly.
+**一款本地优先、自带 API Key（BYOK）的浏览器侧边栏 AI Agent 扩展**  
+自由对话 · 一键网页与视频总结 · 联网搜索 · 截图/文件多模态 · 自主工具调用
 
-> **Interface language:** Simplified Chinese is the default, even in an English browser. Click **EN** in the side panel header or choose **English** under **外观与数据备份 → 界面语言** in Options. Use **ZH** to switch back. Open panels, Options and the selection menu update immediately. This does not change the summary output language.
->
-> **Availability:** Install through **Developer mode → Load unpacked**. The extension is not yet listed on Microsoft Edge Add-ons or the Chrome Web Store.
+简体中文 · [English](./README.en.md)
 
-## Installation
+</div>
 
-### Option A: Prebuilt ZIP
+---
 
-1. Open [GitHub Releases](https://github.com/l4nternnn/sidepanel-ai-summarizer/releases). Under **Assets**, download the file ending in `-edge.zip` or `-chrome.zip`, not the source archive. If no release is available yet, use Option B.
-2. Extract it to a folder you will keep. Locate the directory containing `manifest.json`.
-3. Load that directory using the browser instructions below.
+## 界面预览
 
-### Option B: Build from source
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./assets/screenshots/agent-home.png" alt="LanternSidePanel 侧边栏开始界面（浅色）" width="380" />
+      <br />
+      <sub>Agent 首屏 · 悬浮集成输入框与快捷总结</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./assets/screenshots/agent-session.png" alt="LanternSidePanel 联网搜索与对话流（深色）" width="380" />
+      <br />
+      <sub>联网搜索 · 来源引用、推理折叠与深色模式</sub>
+    </td>
+  </tr>
+</table>
 
-With Node.js 24+ and pnpm 11 (project pin: `11.21.0`), run:
+---
 
-```sh
-git clone https://github.com/l4nternnn/sidepanel-ai-summarizer.git
-cd sidepanel-ai-summarizer
-pnpm install --frozen-lockfile
-pnpm build:edge
-pnpm build:chrome
+## 主要特性
+
+- **主流 AI Agent 侧边栏体验**：打开侧边栏即可直接自由对话，也能一键点击快捷胶囊总结当前网页、YouTube / B 站视频字幕或右键划词；切换标签页不会打断进行中的对话，仅静默更新当前页上下文。
+- **一体化聊天框控件**：把高频操作收进输入框底部——`+` 上传图片/文本/代码/本地 PDF（支持 `Ctrl+V` 粘贴截图、拖拽文件，一键附带当前页或截取可见区域画面）、联网搜索开关与引擎切换、提示词模板菜单，以及**模型 + 会话级思考等级**合体选择器。
+- **自主工具调用与优雅降级**：模型可按需自主调用读当前页、截取可视区画面、抓取外部链接（直抓失败自动回退第三方提取）与联网搜索，以折叠卡片实时呈现过程且随时可停止；不支持 Function Calling 的模型在开启联网时会自动降级为前置检索注入。
+- **4 套模型协议，全面 BYOK**：原生支持 OpenAI 兼容、OpenAI Responses（含火山方舟 / 豆包）、Anthropic 与 Gemini，内置 9 个常用预设，支持本地 Ollama 免密钥直连；支持推理过程展示与 Token 用量统计。
+- **10+ 搜索引擎与来源引用**：支持 Tavily、DeepSeek Search、秘塔、豆包（火山融合搜索）、智谱、博查、Exa、Brave、Serper、SearXNG，以及模型原生联网与无 Key 检索兜底；联网回答附带可点击的参考来源，复制或导出 Markdown 时一并保留。
+- **完整的阅读与视频工作流**：超长网页自动分段总结，YouTube / B 站视频支持切换字幕轨与点击 `[MM:SS]` 时间戳跳转播放，支持原文预览编辑、按 URL 复用缓存、历史搜索筛选与 JSON 备份恢复。
+- **开箱两步引导**：首次打开侧边栏内嵌 2 步配置向导（选模型预设测通 + 可选配搜索），无需跳走即可开始使用；支持中英文界面与浅色 / 深色 / 跟随系统主题实时切换。
+
+---
+
+## 快速开始
+
+### 1. 获取扩展包
+
+- **直接安装**：从 [Releases](https://github.com/l4nternnn/sidepanel-ai-summarizer/releases) 下载对应浏览器的 ZIP 包并解压（Edge 选 `edge-mv3`，Chrome 选 `chrome-mv3`）。
+- **从源码构建**：需要 Node.js 20+ 与 pnpm，运行后产物位于 `.output/edge-mv3` 或 `.output/chrome-mv3`：
+  ```bash
+  pnpm install
+  pnpm build:edge   # 或 pnpm build:chrome
+  ```
+
+### 2. 加载到浏览器
+
+- **Microsoft Edge**：打开 `edge://extensions/` → 开启「开发人员模式」→ 点击「加载解压缩的扩展」→ 选择解压后的目录（或 `.output/edge-mv3`）。
+- **Google Chrome**：打开 `chrome://extensions/` → 开启「开发者模式」→ 点击「加载已解压的扩展程序」→ 选择解压后的目录（或 `.output/chrome-mv3`）。
+
+### 3. 完成首次配置
+
+点击工具栏图标或按 `Alt+S` 打开侧边栏，按屏幕提示完成两步即可使用：
+1. 选择常用服务商预设（如 OpenAI、OpenAI Responses、火山方舟、DeepSeek、Claude、Gemini 或本地 Ollama），填入 API Key 并点击「测试连接」保存；
+2. 可选配置一个联网搜索引擎（也可先点「跳过」，日后随时在设置页添加）。
+
+---
+
+## 模型与搜索配置
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./assets/screenshots/options-models.png" alt="模型配置工作台" />
+      <br />
+      <sub>多模型管理与 9 组常用服务商预设</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./assets/screenshots/options-search.png" alt="联网搜索工作台" />
+      <br />
+      <sub>10 家独立搜索 API、模型原生联网与无 Key 选项</sub>
+    </td>
+  </tr>
+</table>
+
+### 支持的模型协议
+
+| 协议 | 适用服务 | 支持能力 |
+| :--- | :--- | :--- |
+| **OpenAI 兼容** | OpenAI、DeepSeek、OpenRouter、SiliconFlow、Ollama 等 | 流式对话、图片多模态、自定义工具调用、思考等级 |
+| **OpenAI Responses** | OpenAI `/v1/responses`、火山方舟 / 豆包 `/api/v3/responses` | 上述全部能力 + **模型原生联网搜索**与引用标注 |
+| **Anthropic 原生** | Claude Messages API | 流式对话、图片多模态、工具调用、思考签名续传、**原生 `web_search`** |
+| **Gemini 原生** | Google Gemini API | 流式对话、图片多模态、工具调用、思考等级、**原生 Google Search Grounding** |
+
+### 支持的联网搜索
+
+- **独立搜索 API（10 家）**：Tavily、DeepSeek Search API、秘塔（Metaso）、豆包 / 火山融合信息搜索、智谱（BigModel）、博查（Bocha）、Exa、Brave Search、Serper（Google 结果）、SearXNG（自建）。其中 Tavily、DeepSeek、秘塔、Exa、Serper 同时支持外部链接正文提取回退。
+- **模型原生联网**：OpenAI Responses（含火山方舟）、Anthropic、Gemini。
+- **无 Key 轻量检索**：DuckDuckGo、Bing、Google 公开结果页直连解析（适合零配置试用，遇站点验证码会提示切换其他引擎）。
+
+---
+
+## 常用快捷键与小技巧
+
+| 操作 | 方式 |
+| :--- | :--- |
+| 打开侧边栏 | 工具栏图标或 `Alt+S`（可在浏览器扩展快捷键页修改） |
+| 划词总结 | 选中网页任意文本 → 右键选择「总结选中文字」 |
+| 发送 / 换行 | 默认 `Enter` 发送、`Shift+Enter` 换行（可在设置页切换为 `Shift+Enter` 发送） |
+| 粘贴图片 | 在聊天框直接 `Ctrl+V` 粘贴剪贴板截图，或拖放图片/代码/PDF 文件 |
+| 临时切换思考等级 | 点击聊天框右下角「模型 + 思考等级」胶囊，仅影响当前会话，不改动默认配置 |
+
+---
+
+## 本地开发
+
+```bash
+# 安装依赖
+pnpm install
+
+# 启动热更新开发模式
+pnpm dev:edge
+pnpm dev:chrome
+
+# 类型检查与测试
+pnpm typecheck
+pnpm test
+pnpm test:e2e
+
+# 构建与打包发布 ZIP
+pnpm build:edge && pnpm build:chrome
+pnpm zip:edge && pnpm zip:chrome
 ```
 
-Only the build for your browser is required.
+> 所有 API Key 仅保存在本机浏览器扩展存储中，由扩展后台直接请求你配置的接口，无任何第三方中转或统计上报。更多细节见 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [SECURITY.md](./SECURITY.md)。
 
-| Browser | Load unpacked | Directory for a source build |
-| --- | --- | --- |
-| Microsoft Edge | Open `edge://extensions`, enable **Developer mode**, click **Load unpacked** and select the directory. | `.output/edge-mv3/` |
-| Google Chrome | Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked** and select the directory. | `.output/chrome-mv3/` |
+## 开源协议
 
-## First Summary
-
-1. Click the toolbar icon or use the suggested shortcut `Alt+S` to open the panel. Click **EN**, then the gear (**Open settings**) to open Options.
-2. In **Model Profiles**, click a provider preset: OpenAI, DeepSeek, OpenRouter, SiliconFlow, Anthropic, Gemini or Ollama (local). Check the Base URL and Model ID, then enter your key if required. **Test Connection** sends a small request using the unsaved draft and shows latency in ms without saving changes.
-3. Click **Save settings**. For a new profile, click **Set as default** or select it under **Current model** in the panel. For English summaries, also set **Default output language** to **English**.
-4. Visit a regular HTTP(S) page. If a required key is missing, choose **Open model settings** or switch models in the top row. Saved summaries remain readable. Changing the prompt template does not start generation. Optionally expand **View or edit source**, then click **Start summary**. Browser internal pages and other restricted pages cannot be extracted.
-
-| Streaming protocol | Default Base URL | Prefilled Model ID |
-| --- | --- | --- |
-| `openai-compatible` (Chat Completions) | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| `anthropic` (Messages) | `https://api.anthropic.com` | `claude-sonnet-4-6` |
-| `gemini` (streamGenerateContent) | `https://generativelanguage.googleapis.com` | `gemini-3.8-flash` |
-
-These are protocol defaults, not a guarantee of provider availability. New profiles start at **64,000 characters**, not tokens. Enter a base address, not a full request URL.
-
-Only OpenAI-compatible endpoints on `localhost`, `127.0.0.1` or `[::1]` allow a blank API key. For example, choose Ollama, keep `http://localhost:11434/v1` and select an installed model. Remote endpoints and native Anthropic and Gemini always require a key. A blank field reuses a saved key only at the same Base URL. Changing that URL requires key re-entry; create a new profile for keyless use.
-
-Connection tests, summaries and chat show localized hints for allowlisted HTTP or SSE error codes, such as an unknown model or exhausted quota. Raw provider error bodies are never displayed.
-
-## Features
-
-- **Browser language.** The extension name, description and toolbar tooltip follow the browser locale via MV3 catalogs (`en`, fallback `zh_CN`), independently of **Interface language** in Options.
-- **Manual triggers.** The toolbar and `Alt+S` open the panel without starting generation. To summarize a passage immediately, select it and right-click **Summarize selection with AI**. This creates a separate history entry.
-- **Three streaming adapters.** Create, duplicate, edit or delete profiles and switch them in the panel. Expand reasoning and inspect token usage when the provider returns them. Stop generation or retry a failed request.
-- **Articles and long inputs.** `@mozilla/readability` extracts the article; short or missing results fall back to visible text. The collapsible editor lets you remove material before sending. Over-budget inputs use Map-Reduce: summarize overlapping chunks, then merge the notes. You can inspect the first round of notes. Multiple calls may cost more.
-- **Video notes.** Switch tracks on YouTube watch pages (`json3`) and Bilibili videos (current part of multi-part videos, WBI requests). Click `[MM:SS]` or `[HH:MM:SS]` in a summary or answer to seek in the matching active video. Without subtitles, summarize just the title and available description, or paste a transcript. No audio transcription is performed.
-- **Adaptive summaries.** Simple (default) focuses on core takeaways. In-Depth keeps details, caveats and differing viewpoints. Both adapt Markdown to the source, from tutorials to discussions. Selected text gets a response proportional to its length. Video Timeline keeps its timestamp format.
-- **Prompts and language.** Unedited presets switch names and prompts with the interface. **Restore built-in defaults** resets all three in the current language and preserves custom templates. Output options are Simplified Chinese (default), the source language, English, Japanese and Traditional Chinese.
-- **Template variables.** In **Prompt Templates**, click `{{title}}`, `{{url}}`, `{{sourceType}}` (in the interface language), `{{content}}` or `{{language}}` to insert it at the cursor or replace selected text. Simple and In-Depth send the HTTP(S) origin and path via `{{url}}`, excluding credentials, query and fragment. If neither prompt includes `{{content}}`, the source is appended automatically.
-- **Chat with Page.** Ask about a saved summary and its source. Use `Enter` to send and `Shift+Enter` for a newline. Scroll up to pause automatic scrolling and use the down arrow to resume. Switch models between turns or clear the chat without losing the summary. Successfully replacing a page summary clears its previous chat after confirmation.
-- **Local history.** Combine title, domain or summary search with a source filter (All, Webpage, Video or Selection). IndexedDB caches page summaries by normalized URL, ignoring common tracking parameters while distinguishing Bilibili parts. Reopening a cached page does not call the model.
-- **Markdown downloads.** Use the toolbar below the summary to copy or download it with or without the conversation. Files are named `<sanitized-title>-YYYYMMDD.md`. Use **Copy code** in a code block header to copy just the code.
-- **Export and restore.** Copy Markdown with headers in the current interface language, with or without the conversation. JSON backups include history, messages, templates and preferences. Older backups without `uiLanguage` keep your local interface language. Profiles and API keys are excluded by default.
-- **Flash-free themes.** `system` (default), `light` and `dark` are applied before React renders. System mode follows changes to your OS theme.
-
-## Screenshots
-
-> Screenshots will be added after real-browser testing in Edge and Chrome.
-
-## Permissions and Privacy
-
-| Permission | Why it is requested |
-| --- | --- |
-| `storage` | Store profiles, templates and preferences locally; hand off pending selections through session storage. |
-| `unlimitedStorage` | Allow larger local histories, including source text, subtitles and conversations. Disk space still matters. |
-| `contextMenus` | Add the right-click action for selected text. |
-| `tabs` | Identify the active tab, read its title and URL, follow navigation and match cached summaries. |
-| `scripting` | Extract text on demand, read YouTube player information and seek to a video timestamp. |
-| `sidePanel` | Display summaries and conversations alongside the current tab. |
-| `<all_urls>` (host access) | Support arbitrary HTTP(S) articles, video sites and subtitle hosts, and user-configured model endpoints. |
-
-**Local storage does not mean offline inference.** There is no project backend. Page loads never automatically send content to a model. Starting a summary, using the selection action or asking a question sends relevant text and prompts directly to the selected endpoint. Chat may include the source or chunk notes, the summary and recent turns. Switching providers can therefore share prior context with a different service.
-
-With the panel open, an uncached video can trigger metadata and subtitle requests to the video platform before you start a summary. Bilibili API requests can include your existing login cookies. The extension does not request the `cookies` permission.
-
-Saved keys are stored **unencrypted** only in `chrome.storage.local`, with access restricted to `TRUSTED_CONTEXTS`. Only the background service worker reads them from storage. Normal settings responses expose only whether a key is set. Explicitly opting into profile export sends plaintext keys to Options for the JSON file. Even default backups contain original content and URLs. Keep them private and use trusted HTTPS endpoints.
-
-## Development
-
-WXT (Manifest V3), TypeScript, React 19, Tailwind CSS 4, Readability, `react-markdown` with GFM, streaming Fetch/SSE and IndexedDB. Tests use Vitest, jsdom, Testing Library and fake-indexeddb.
-
-| Command | Purpose |
-| --- | --- |
-| `pnpm install --frozen-lockfile` | Install locked dependencies and run `wxt prepare` via `postinstall`. |
-| `pnpm dev:edge` / `pnpm dev:chrome` | Start WXT development for the chosen browser. |
-| `pnpm typecheck` | Check TypeScript without emitting files. |
-| `pnpm test` | Run Vitest only. |
-| `pnpm test:e2e` | After `pnpm build:chrome`, load the real MV3 extension in Playwright Chromium and smoke-test Options and the panel against local HTTP/SSE fixtures. No API key needed. |
-| `pnpm build:edge` / `pnpm build:chrome` | Build an unpacked MV3 extension. |
-| `pnpm zip:edge` / `pnpm zip:chrome` | Build a browser-specific archive in `.output/`. |
-
-If Playwright Chromium is missing, run `pnpm exec playwright install chromium` once. On Windows, run pnpm commands one at a time to avoid file rename conflicts.
-
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) (in Simplified Chinese) · [MIT License](LICENSE) © 2026 L4NTERNNN
+基于 [MIT License](./LICENSE) 开源。

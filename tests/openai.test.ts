@@ -32,6 +32,50 @@ test('推理流按字段优先级分流，省略采样参数并读取空 choices
   const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
   expect(body.stream_options).toEqual({ include_usage: true });
   expect(body).not.toHaveProperty('temperature');
+  expect(body).not.toHaveProperty('reasoning_effort');
+});
+
+test('按 index 拼接并行调用，保留同轮推理并按请求覆盖思考等级', async () => {
+  const chunks = [
+    { reasoning_content: 'plan', tool_calls: [{ index: 0, id: 'a', function: { name: 'read_', arguments: '{"n":' } }] },
+    { tool_calls: [{ index: 1, id: 'b', function: { name: 'capture', arguments: '{}' } }] },
+    { tool_calls: [{ index: 0, function: { name: 'page', arguments: '1}' } }] },
+  ];
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(
+    chunks.map(delta => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`).join('') + 'data: [DONE]'))
+    .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"OK"}}]}'));
+  vi.stubGlobal('fetch', http);
+  const profile = { ...request.profile, thinkingEnabled: true, thinkingLevel: 'low' as const };
+  const events = await Array.fromAsync(streamOpenAI({ ...request, profile, thinkingOverride: 'high' }));
+  expect(events.filter(e => e.type === 'tool_call').map(e => e.call)).toEqual([
+    { id: 'a', name: 'read_page', arguments: { n: 1 } }, { id: 'b', name: 'capture', arguments: {} },
+  ]);
+  const rawProviderTurn = events.find(e => e.type === 'provider_turn')!.rawProviderTurn;
+  await Array.fromAsync(streamOpenAI({ ...request, profile, thinkingOverride: 'off', messages: [
+    ...request.messages, { role: 'assistant', content: '', rawProviderTurn },
+    { role: 'tool', id: 'a', name: 'read_page', content: 'page' }, { role: 'tool', id: 'b', name: 'capture', content: 'ok' },
+  ] }));
+  const [first, next] = http.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+  expect(first.reasoning_effort).toBe('high');
+  expect(next).not.toHaveProperty('reasoning_effort');
+  expect(profile.thinkingLevel).toBe('low');
+  expect(next.messages.slice(1)).toEqual([
+    { role: 'assistant', content: null, reasoning_content: 'plan', tool_calls: [
+      { id: 'a', type: 'function', function: { name: 'read_page', arguments: '{"n":1}' } },
+      { id: 'b', type: 'function', function: { name: 'capture', arguments: '{}' } },
+    ] },
+    { role: 'tool', tool_call_id: 'a', content: 'page' }, { role: 'tool', tool_call_id: 'b', content: 'ok' },
+  ]);
+});
+
+test('不执行参数不完整的调用，也不透传错误内容', async () => {
+  const chunk = { choices: [{ delta: { tool_calls: [
+    { index: 0, id: 'c', function: { name: 'read', arguments: '{"private":' } },
+  ] } }] };
+  vi.stubGlobal('fetch', async () => new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]`));
+  const events = await Array.fromAsync(streamOpenAI({ ...request, uiLanguage: 'en' }));
+  expect(events).toMatchObject([{ type: 'error', notice: { key: 'invalidStream' } }]);
+  expect(JSON.stringify(events)).not.toContain('private');
 });
 
 test('JSON 400 同时提示参数错误和用量选项', async () => {

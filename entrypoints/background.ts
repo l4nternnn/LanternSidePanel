@@ -1,22 +1,36 @@
 import { browser, type Browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 import { summarize } from '../src/lib/llm/summarize';
+import { activeTab, captureTab } from '../src/lib/agent/capture';
+import { canExtract } from '../src/lib/search/extract';
 import { testConnection } from '../src/lib/llm';
 import { chat } from '../src/lib/llm/chat';
+import { searchWeb, SearchError } from '../src/lib/search';
+import { isBuiltin, resolveSearchProvider } from '../src/lib/search/config';
 import { extractVideo } from '../src/lib/extract/video';
-import { getRecord, listMessages, saveMessages, savePage, saveSelection } from '../src/shared/history';
+import { getRecord, listMessages, saveTurn, savePage, saveSelection } from '../src/shared/history';
 import { videoTarget } from '../src/shared/url';
-import { exportProfiles, readDraftProfile, readSelection, readUiLanguage, settings } from '../src/shared/storage';
+import { exportProfiles, readDraftProfile, readSearchProvider, readSelection, readUiLanguage, settings } from '../src/shared/storage';
 import { feedback, localizedError, translator, type MessageKey } from '../src/shared/i18n';
 import { profileName, resolveProfile } from '../src/shared/profiles';
 import { notifySelection } from '../src/shared/client';
 import { selectionLabel } from '../src/shared/labels';
 import type {
+  CaptureRequest, ChatRequest,
   ChatMessage, ConnectionRequest, ConnectionResult, ExportProfilesRequest, ExtractedContent, PanelEvent, PanelRequest, PendingSelection,
-  PreviewRequest, PreviewResponse, SeekRequest, SettingsRequest, UiLanguage,
+  PreviewRequest, PreviewResponse, SearchTestRequest, SearchTestResult, SeekRequest, SettingsRequest, UiLanguage,
 } from '../src/shared/types';
 
 const SELECTION_MENU_ID = 'summarize-selection';
+
+async function currentContext(): Promise<ChatRequest['tabContext']> {
+  const tab = await activeTab().catch(() => undefined);
+  if (tab?.id == null || !tab.url || !/^https?:\/\//i.test(tab.url)) return;
+  return {
+    tabId: tab.id, url: tab.url, title: tab.title ?? '',
+    sourceType: videoTarget(new URL(tab.url))?.sourceType ?? 'webpage',
+  };
+}
 
 async function seek({ tabId, url, seconds }: SeekRequest) {
   const tab = await browser.tabs.get(tabId);
@@ -37,13 +51,16 @@ async function seek({ tabId, url, seconds }: SeekRequest) {
   return result?.result === true;
 }
 
-async function readPage(tabId: number, url: string, language: UiLanguage, source?: ExtractedContent, trackId?: string): Promise<PreviewResponse> {
+async function readPage(tabId: number, url: string, language: UiLanguage, signal?: AbortSignal,
+  source?: ExtractedContent, trackId?: string): Promise<PreviewResponse> {
   const changed = localizedError('pageChanged', language);
   const tab = await browser.tabs.get(tabId);
+  signal?.throwIfAborted();
   if (!tab.active || tab.url !== url || !/^https?:\/\//i.test(url)) return changed;
   const video = videoTarget(new URL(url));
   if (!source && video) {
-    const page = await extractVideo(video, tabId, url, tab.title || video.id, trackId, language);
+    const page = await extractVideo(video, tabId, url, tab.title || video.id, trackId, language, signal);
+    signal?.throwIfAborted();
     const current = await browser.tabs.get(tabId);
     return current.active && current.url === url ? { page } : changed;
   }
@@ -67,7 +84,7 @@ async function runSummary(request: Exclude<PanelRequest, { type: 'chat' }>,
     page = { rawUrl, title: selectionLabel(title, uiLanguage), text: text.trim(), charCount: text.trim().length,
       sourceType: 'selection', normalizedUrl: rawUrl, extractionMethod: 'selection' };
   } else {
-    const result = await readPage(request.tabId, request.url, uiLanguage, request.source);
+    const result = await readPage(request.tabId, request.url, uiLanguage, signal, request.source);
     if (signal.aborted) return;
     if ('error' in result) return fail(result.errorKey);
     page = result.page;
@@ -94,6 +111,7 @@ async function runSummary(request: Exclude<PanelRequest, { type: 'chat' }>,
     url: page.rawUrl, sourceType: page.sourceType,
   })) {
     if (signal.aborted) return;
+    if (event.type === 'provider_turn') continue;
     if (event.type === 'text_delta') record.summaryMarkdown += event.text;
     if (event.type === 'thinking_delta') record.thinkingText = (record.thinkingText ?? '') + event.text;
     if (event.type === 'chunk_summaries') record.chunkSummaries = event.chunkSummaries;
@@ -161,27 +179,43 @@ function attachTask(port: Browser.runtime.Port, ready: Promise<boolean>) {
     if (typeof profile === 'string') return fail(profile === 'invalidKey' ? 'missingKey' : profile);
     if (signal.aborted) return;
     if (request.type === 'chat') {
-      const { recordId } = request;
+      const recordId = request.recordId ?? crypto.randomUUID();
       const question = request.question.trim();
-      if (!question) return fail('emptyQuestion');
-      const [record, history] = await Promise.all([getRecord(recordId), listMessages(recordId)]);
-      if (!record) return fail('deletedSummary');
+      if (!question && !request.attachments?.length) return fail('emptyQuestion');
+      const [record, history] = request.recordId !== undefined
+        ? await Promise.all([getRecord(recordId), listMessages(recordId)]) : [undefined, []];
+      if (request.recordId !== undefined && !record) return fail('deletedSummary');
+      const tabContext = request.tabContext ?? await currentContext();
       if (signal.aborted) return;
+      const { searchProviders, activeSearchProviderId } = selection;
+      const id = request.searchProviderId ?? activeSearchProviderId;
+      const selected = isBuiltin(id) ? id : searchProviders.find(p => p.id === id);
+      if (request.webSearchEnabled && !selected) return fail('searchProviderDeleted');
+      const tools = {
+        target: tabContext,
+        readPage,
+        search: request.webSearchEnabled ? selected : undefined,
+        extractor: !request.webSearchEnabled ? undefined
+          : selected && typeof selected !== 'string' && canExtract(selected) ? selected : searchProviders.find(canExtract),
+      };
       const createdAt = Math.max(Date.now(), (history.at(-1)?.createdAt ?? 0) + 1);
       const user: ChatMessage = {
         id: crypto.randomUUID(), recordId, role: 'user', content: question, modelId: profile.model, createdAt,
       };
       const reply: ChatMessage = { ...user, id: crypto.randomUUID(), role: 'assistant', content: '' };
-      for await (const event of chat(profile, signal, outputLanguage, record, history, question, uiLanguage)) {
+      if (request.attachments?.length) user.attachments = request.attachments;
+      const options = { tabContext, attachments: user.attachments, thinkingOverride: request.thinkingOverride };
+      for await (const event of chat(profile, signal, outputLanguage, record, history, question, uiLanguage, options, tools)) {
         if (signal.aborted) return;
+        if (event.type === 'tool_call_result' && event.trace) (reply.toolCalls ??= []).push(event.trace);
+        if (event.type === 'citations') reply.citations = event.citations;
         if (event.type === 'text_delta') reply.content += event.text;
         if (event.type === 'thinking_delta') reply.thinkingText = (reply.thinkingText ?? '') + event.text;
         if (event.type === 'usage') reply.usage = event.usage;
         if (event.type === 'done') {
           reply.createdAt = Math.max(Date.now(), createdAt + 1);
-          const turn = [user, reply];
-          await saveMessages(turn, record.updatedAt);
-          return send({ type: 'done', turn });
+          const saved = await saveTurn(record, user, reply, profileName(profile.name, uiLanguage));
+          return send({ type: 'done', record: saved, turn: [user, reply] });
         }
         send(event);
       }
@@ -229,12 +263,35 @@ async function probe({ input }: ConnectionRequest): Promise<ConnectionResult> {
   return testConnection(profile);
 }
 
-type Request = SettingsRequest | PreviewRequest | SeekRequest | ExportProfilesRequest | ConnectionRequest;
+async function probeSearch(request: SearchTestRequest): Promise<SearchTestResult> {
+  const id = 'input' in request ? request.input.id : request.id;
+  const existing = await readSearchProvider(id);
+  const builtin = 'id' in request && isBuiltin(id) ? id : undefined;
+  if (!builtin && id && !existing) return { ok: false, notice: { key: 'searchProviderDeleted' } };
+  const provider = 'input' in request ? resolveSearchProvider(request.input, existing) : existing;
+  if (typeof provider === 'string') return { ok: false, notice: { key: provider } };
+  const target = builtin ?? provider;
+  if (!target) return { ok: false, notice: { key: 'invalidSearchProvider' } };
+  const start = performance.now();
+  const signal = AbortSignal.timeout(15000);
+  try {
+    const hits = await searchWeb(target, request.query?.trim() || 'WebExtensions', signal, await readUiLanguage());
+    return { ok: true, latencyMs: Math.round(performance.now() - start), count: hits.length };
+  } catch (error) {
+    return { ok: false, notice: error instanceof SearchError ? error.notice : { key: signal.aborted ? 'probeAborted' : 'networkError' } };
+  }
+}
+
+type Request = SettingsRequest | PreviewRequest | CaptureRequest | SeekRequest | ExportProfilesRequest | ConnectionRequest | SearchTestRequest;
 const capability: Record<Request['type'], 'options' | 'panel' | 'shared'> = {
   'get-profile': 'shared', 'activate-profile': 'shared', 'activate-template': 'shared',
+  'capture-tab': 'panel',
   'set-theme': 'shared', 'set-ui-language': 'shared', preview: 'panel', seek: 'panel',
   'export-profiles': 'options', 'restore-settings': 'options', 'set-language': 'options',
-  'test-connection': 'options',
+  'test-connection': 'shared', 'test-search-provider': 'shared',
+  'save-onboarding-model': 'panel', 'complete-onboarding': 'shared',
+  'save-search-provider': 'options', 'delete-search-provider': 'options', 'activate-search-provider': 'shared',
+  'set-send-shortcut': 'options',
   'save-profile': 'options', 'copy-profile': 'options', 'delete-profile': 'options',
   'save-template': 'options', 'delete-template': 'options', 'reset-templates': 'options',
 };
@@ -245,10 +302,13 @@ async function dispatch(request: Request, ready: Promise<boolean>) {
     : failure(request.type === 'export-profiles' ? 'settingsUnsafe' : 'storageUnsafe');
   switch (request.type) {
     case 'test-connection': return probe(request).catch(() => failure('storageFailed'));
+    case 'test-search-provider': return probeSearch(request).catch(() => failure('storageFailed'));
     case 'export-profiles': return exportProfiles().catch(() => failure('profileExportFailed'));
     case 'seek': return seek(request).catch(() => false);
+    case 'capture-tab': return readUiLanguage().then(language =>
+      captureTab(request.tabId === undefined ? undefined : request, language)).catch(() => failure('captureFailed'));
     case 'preview': return readUiLanguage().then(language =>
-      readPage(request.tabId, request.url, language, undefined, request.trackId)).catch(() => failure('accessFailed'));
+      readPage(request.tabId, request.url, language, undefined, undefined, request.trackId)).catch(() => failure('accessFailed'));
     default: {
       const result = await settings(request).catch(() => failure('storageFailed'));
       if (!('error' in result) && (request.type === 'set-ui-language' || request.type === 'restore-settings')) {

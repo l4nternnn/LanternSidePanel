@@ -9,6 +9,7 @@ const profile: ModelProfile = {
 
 test.each([
   ['openai-compatible', { choices: [{ delta: { content: 'OK' } }] }],
+  ['openai-responses', { type: 'response.output_text.delta', delta: 'OK' }],
   ['anthropic', { type: 'content_block_delta', delta: { type: 'text_delta', text: 'OK' } }],
   ['gemini', { candidates: [{ content: { parts: [{ text: 'OK' }] } }] }],
 ] as const)('%s 连接测试限制输出、拒绝重定向并返回延迟', async (protocol, chunk) => {
@@ -19,7 +20,7 @@ test.each([
   const init = http.mock.calls[0]![1]!;
   expect(init.redirect).toBe('error');
   const body = JSON.parse(String(init.body));
-  expect(body.max_tokens ?? body.generationConfig?.maxOutputTokens).toBeLessThanOrEqual(16);
+  expect(body.max_tokens ?? body.max_output_tokens ?? body.generationConfig?.maxOutputTokens).toBeLessThanOrEqual(16);
 });
 
 test('仅连接测试接受只有思考内容的流', async () => {
@@ -43,7 +44,7 @@ test('连接测试可中止，失败不泄露异常和响应', async () => {
   expect(await pending).toEqual({ ok: false, notice: { key: 'probeAborted' } });
 });
 
-test.each(['openai-compatible', 'anthropic', 'gemini'] as const)('%s 空密钥不发送认证头', async protocol => {
+test.each(['openai-compatible', 'openai-responses', 'anthropic', 'gemini'] as const)('%s 空密钥不发送认证头', async protocol => {
   const http = vi.fn<typeof fetch>().mockResolvedValue(new Response('data: [DONE]'));
   vi.stubGlobal('fetch', http);
   await Array.fromAsync(streamLLM({

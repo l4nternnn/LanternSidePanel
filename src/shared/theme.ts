@@ -1,6 +1,6 @@
 import type { ThemeMode } from './types';
 
-const STORAGE_KEY = 'edge-ai-theme';
+const STORAGE_KEY = 'lantern-sidepanel-theme';
 const QUERY = '(prefers-color-scheme: dark)';
 
 export function isThemeMode(value: unknown): value is ThemeMode {
