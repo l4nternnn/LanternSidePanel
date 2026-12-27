@@ -1,7 +1,7 @@
 {
   "name": "lantern-sidepanel",
   "version": "0.2.0",
-  "description": "自带 API Key 的浏览器侧边栏 AI 智能体，支持对话、联网搜索、文件与截图分析，以及网页和视频总结。",
+  "description": "接入自有 API Key 的浏览器侧边栏 AI 智能体，支持对话、联网搜索、文件与截图分析，以及网页和视频总结。",
   "license": "MIT",
   "author": "L4NTERNNN",
   "homepage": "https://github.com/l4nternnn/LanternSidePanel#readme",

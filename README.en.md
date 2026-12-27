@@ -15,11 +15,10 @@
 
 <br />
 
-[![Release](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat-square&color=0d9488&label=Release)](https://github.com/l4nternnn/LanternSidePanel/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat-square&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
-[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0284c7?style=flat-square)](#quick-start)
-[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat-square&color=64748b)](./LICENSE)
-[![Stars](https://img.shields.io/github/stars/l4nternnn/LanternSidePanel?style=flat-square&color=f59e0b)](https://github.com/l4nternnn/LanternSidePanel/stargazers)
+[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
+[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#quick-start)
+[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
 
 <br />
 
@@ -213,20 +212,6 @@ pnpm build:edge           # Build Edge production bundle (.output/edge-mv3)
 pnpm build:chrome         # Build Chrome production bundle (.output/chrome-mv3)
 pnpm zip:edge             # Create Edge release ZIP (or pnpm zip:chrome)
 ```
-
----
-
-## Star History
-
-<div align="center">
-  <a href="https://star-history.com/#l4nternnn/LanternSidePanel&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date" width="85%" />
-    </picture>
-  </a>
-</div>
 
 ---
 

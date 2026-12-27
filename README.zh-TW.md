@@ -15,11 +15,10 @@
 
 <br />
 
-[![Release](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat-square&color=0d9488&label=Release)](https://github.com/l4nternnn/LanternSidePanel/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat-square&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
-[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0284c7?style=flat-square)](#快速開始)
-[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat-square&color=64748b)](./LICENSE)
-[![Stars](https://img.shields.io/github/stars/l4nternnn/LanternSidePanel?style=flat-square&color=f59e0b)](https://github.com/l4nternnn/LanternSidePanel/stargazers)
+[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
+[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#快速開始)
+[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
 
 <br />
 
@@ -31,7 +30,7 @@
 
 ## 為什麼選擇 LanternSidePanel？
 
-**LanternSidePanel** 是一款**本機優先、純 BYOK（自帶 API Key）**的瀏覽器側邊欄 AI Agent 擴充功能。  
+**LanternSidePanel** 是一款**本機優先、接入自有 API Key（BYOK）**的瀏覽器側邊欄 AI Agent 擴充功能。  
 無需帳號登入、沒有中繼伺服器——按下 `Alt+S`，隨時在任何網頁旁開始自由對話、一鍵摘要文章與影片、即時連網查證、上傳圖片與 PDF，並讓模型自主讀取目前分頁或擷取畫面。
 
 ---
@@ -193,20 +192,6 @@ pnpm build:edge           # 建置 Edge 正式產物（.output/edge-mv3）
 pnpm build:chrome         # 建置 Chrome 正式產物（.output/chrome-mv3）
 pnpm zip:edge             # 打包 Edge 發佈 ZIP（Chrome 使用 pnpm zip:chrome）
 ```
-
----
-
-## Star History
-
-<div align="center">
-  <a href="https://star-history.com/#l4nternnn/LanternSidePanel&Date">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date&theme=dark" />
-      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date" />
-      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=l4nternnn/LanternSidePanel&type=Date" width="85%" />
-    </picture>
-  </a>
-</div>
 
 ---
 
