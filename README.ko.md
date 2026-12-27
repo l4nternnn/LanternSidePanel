@@ -1,5 +1,22 @@
 <div align="center">
 
+<img src="./public/icon/128.png" alt="LanternSidePanel Logo" width="84" height="84" />
+
+# LanternSidePanel
+
+**로컬 우선 브라우저 사이드 패널 AI 에이전트**
+
+[简体中文](./README.md) · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **한국어**
+
+[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
+[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#빠른-시작)
+[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
+
+[핵심 기능](#핵심-기능) · [미리보기](#미리보기) · [빠른 시작](#빠른-시작) · [프로토콜 및 검색](#지원-프로토콜-및-검색-엔진) · [동작 원리](#동작-원리) · [로드맵](#로드맵) · [로컬 개발](#로컬-개발)
+
+<br />
+
 <a href="https://github.com/l4nternnn/LanternSidePanel">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/screenshots/hero-en-dark.png" />
@@ -7,22 +24,6 @@
     <img src="./assets/screenshots/hero-en-light.png" alt="LanternSidePanel — 로컬 우선 브라우저 사이드 패널 AI 에이전트" width="100%" />
   </picture>
 </a>
-
-<br />
-<br />
-
-[简体中文](./README.md) · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · [日本語](./README.ja.md) · **한국어**
-
-<br />
-
-[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
-[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#빠른-시작)
-[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
-
-<br />
-
-[핵심 기능](#핵심-기능) · [미리보기](#미리보기) · [빠른 시작](#빠른-시작) · [프로토콜 및 검색](#지원-프로토콜-및-검색-엔진) · [동작 원리](#동작-원리) · [로드맵](#로드맵) · [로컬 개발](#로컬-개발)
 
 </div>
 

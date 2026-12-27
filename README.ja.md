@@ -1,5 +1,22 @@
 <div align="center">
 
+<img src="./public/icon/128.png" alt="LanternSidePanel Logo" width="84" height="84" />
+
+# LanternSidePanel
+
+**ローカルファーストなブラウザサイドパネル AI エージェント**
+
+[简体中文](./README.md) · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · **日本語** · [한국어](./README.ko.md)
+
+[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
+[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#クイックスタート)
+[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
+
+[主な特徴](#主な特徴) · [プレビュー](#プレビュー) · [クイックスタート](#クイックスタート) · [プロトコルと検索](#対応プロトコルと検索エンジン) · [仕組み](#仕組み) · [ロードマップ](#ロードマップ) · [開発ガイド](#開発ガイド)
+
+<br />
+
 <a href="https://github.com/l4nternnn/LanternSidePanel">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/screenshots/hero-en-dark.png" />
@@ -7,22 +24,6 @@
     <img src="./assets/screenshots/hero-en-light.png" alt="LanternSidePanel — ローカルファーストなブラウザサイドパネル AI エージェント" width="100%" />
   </picture>
 </a>
-
-<br />
-<br />
-
-[简体中文](./README.md) · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · **日本語** · [한국어](./README.ko.md)
-
-<br />
-
-[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
-[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#クイックスタート)
-[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
-
-<br />
-
-[主な特徴](#主な特徴) · [プレビュー](#プレビュー) · [クイックスタート](#クイックスタート) · [プロトコルと検索](#対応プロトコルと検索エンジン) · [仕組み](#仕組み) · [ロードマップ](#ロードマップ) · [開発ガイド](#開発ガイド)
 
 </div>
 

@@ -1,5 +1,22 @@
 <div align="center">
 
+<img src="./public/icon/128.png" alt="LanternSidePanel Logo" width="84" height="84" />
+
+# LanternSidePanel
+
+**本地优先的浏览器侧边栏 AI Agent**
+
+**简体中文** · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
+
+[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
+[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#快速开始)
+[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
+
+[核心特性](#核心特性) · [界面一览](#界面一览) · [快速开始](#快速开始) · [协议与搜索](#协议与搜索引擎) · [工作原理](#工作原理) · [路线图](#路线图) · [本地开发](#本地开发)
+
+<br />
+
 <a href="https://github.com/l4nternnn/LanternSidePanel">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/screenshots/hero-zh-dark.png" />
@@ -7,22 +24,6 @@
     <img src="./assets/screenshots/hero-zh-light.png" alt="LanternSidePanel — 本地优先的浏览器侧边栏 AI Agent" width="100%" />
   </picture>
 </a>
-
-<br />
-<br />
-
-**简体中文** · [繁體中文](./README.zh-TW.md) · [English](./README.en.md) · [日本語](./README.ja.md) · [한국어](./README.ko.md)
-
-<br />
-
-[![download](https://img.shields.io/github/v/release/l4nternnn/LanternSidePanel?style=flat&color=ea580c&label=download)](https://github.com/l4nternnn/LanternSidePanel/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/l4nternnn/LanternSidePanel/ci.yml?style=flat&label=CI)](https://github.com/l4nternnn/LanternSidePanel/actions/workflows/ci.yml)
-[![Browser](https://img.shields.io/badge/Edge%20%26%20Chrome-MV3-0d9488?style=flat)](#快速开始)
-[![License](https://img.shields.io/github/license/l4nternnn/LanternSidePanel?style=flat&color=64748b&label=license)](./LICENSE)
-
-<br />
-
-[核心特性](#核心特性) · [界面一览](#界面一览) · [快速开始](#快速开始) · [协议与搜索](#协议与搜索引擎) · [工作原理](#工作原理) · [路线图](#路线图) · [本地开发](#本地开发)
 
 </div>
 
