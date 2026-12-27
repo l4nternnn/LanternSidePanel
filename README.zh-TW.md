@@ -30,7 +30,7 @@
 
 ## 為什麼選擇 LanternSidePanel？
 
-**LanternSidePanel** 是一款**本機優先、接入自有 API Key（BYOK）**的瀏覽器側邊欄 AI Agent 擴充功能。  
+**LanternSidePanel** 是一款**本機優先、接入自有 API Key**（BYOK）的瀏覽器側邊欄 AI Agent 擴充功能。  
 無需帳號登入、沒有中繼伺服器——按下 `Alt+S`，隨時在任何網頁旁開始自由對話、一鍵摘要文章與影片、即時連網查證、上傳圖片與 PDF，並讓模型自主讀取目前分頁或擷取畫面。
 
 ---
