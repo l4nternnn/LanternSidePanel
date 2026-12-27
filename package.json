@@ -4,13 +4,13 @@
   "description": "自带 API Key 的浏览器侧边栏 AI 智能体，支持对话、联网搜索、文件与截图分析，以及网页和视频总结。",
   "license": "MIT",
   "author": "L4NTERNNN",
-  "homepage": "https://github.com/l4nternnn/sidepanel-ai-summarizer#readme",
+  "homepage": "https://github.com/l4nternnn/LanternSidePanel#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/l4nternnn/sidepanel-ai-summarizer.git"
+    "url": "git+https://github.com/l4nternnn/LanternSidePanel.git"
   },
   "bugs": {
-    "url": "https://github.com/l4nternnn/sidepanel-ai-summarizer/issues"
+    "url": "https://github.com/l4nternnn/LanternSidePanel/issues"
   },
   "keywords": [
     "browser-extension",

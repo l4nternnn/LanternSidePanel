@@ -48,7 +48,7 @@ Free-form Chat · One-Click Web & Video Summaries · Web Search · Multimodal Up
 
 ### 1. Get the Extension
 
-- **Prebuilt ZIP**: Download the latest `edge-mv3` or `chrome-mv3` archive from [Releases](https://github.com/l4nternnn/sidepanel-ai-summarizer/releases) and extract it.
+- **Prebuilt ZIP**: Download the latest `edge-mv3` or `chrome-mv3` archive from [Releases](https://github.com/l4nternnn/LanternSidePanel/releases) and extract it.
 - **Build from Source** (requires Node.js 20+ and pnpm):
   ```bash
   pnpm install

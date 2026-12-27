@@ -48,7 +48,7 @@
 
 ### 1. 获取扩展包
 
-- **直接安装**：从 [Releases](https://github.com/l4nternnn/sidepanel-ai-summarizer/releases) 下载对应浏览器的 ZIP 包并解压（Edge 选 `edge-mv3`，Chrome 选 `chrome-mv3`）。
+- **直接安装**：从 [Releases](https://github.com/l4nternnn/LanternSidePanel/releases) 下载对应浏览器的 ZIP 包并解压（Edge 选 `edge-mv3`，Chrome 选 `chrome-mv3`）。
 - **从源码构建**：需要 Node.js 20+ 与 pnpm，运行后产物位于 `.output/edge-mv3` 或 `.output/chrome-mv3`：
   ```bash
   pnpm install

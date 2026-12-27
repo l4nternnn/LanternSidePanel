@@ -40,5 +40,5 @@
 - 使用 IndexedDB 保存历史并按规范化 URL 复用整页摘要，支持搜索、回看、删除、JSON 备份和合并导入。默认不导出模型配置及密钥。
 - 在后台限制本地设置访问范围。支持跟随系统、亮色、暗色三态主题，首屏渲染前预先应用主题。
 
-[0.2.0]: https://github.com/l4nternnn/sidepanel-ai-summarizer/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/l4nternnn/sidepanel-ai-summarizer/releases/tag/v0.1.0
+[0.2.0]: https://github.com/l4nternnn/LanternSidePanel/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/l4nternnn/LanternSidePanel/releases/tag/v0.1.0

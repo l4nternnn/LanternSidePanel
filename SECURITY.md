@@ -2,7 +2,7 @@
 
 ## 私密报告漏洞
 
-请通过 [GitHub Security Advisories 私密报告入口](https://github.com/l4nternnn/sidepanel-ai-summarizer/security/advisories/new) 提交安全问题。请勿在公开 Issue、PR 或讨论区披露漏洞细节。
+请通过 [GitHub Security Advisories 私密报告入口](https://github.com/l4nternnn/LanternSidePanel/security/advisories/new) 提交安全问题。请勿在公开 Issue、PR 或讨论区披露漏洞细节。
 
 请提供扩展版本、浏览器与系统版本、受影响的功能、最小复现步骤、预期与实际行为及影响范围。使用虚构数据，移除真实密钥、认证头、Cookie、签名链接、私人原文和备份。如密钥已泄露，请立即在服务商处撤销或轮换，并检查用量。
 
